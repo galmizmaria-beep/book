@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Книжная мастерская</title>
+  <link rel="icon" href="assets/logo.svg">
+  <link rel="stylesheet" href="editor.css">
+  <script defer src="vendor/fflate.js"></script>
+  <script defer src="vendor/lucide.min.js"></script>
+  <script defer src="demo.js"></script>
+  <script defer src="reader.js"></script>
+  <script defer src="formats.js"></script>
+  <script defer src="editor.js"></script>
+</head>
+<body>
+  <header id="header"></header>
+  <main>
+    <div id="project"></div>
+    <div id="workspace">
+      <aside><nav id="tabs"></nav><section id="panel"></section></aside>
+      <section id="preview"><div id="controls"></div><div id="stage"></div><div id="pager"></div></section>
+    </div>
+  </main>
+  <footer>Все права защищены и принадлежат Гальмиз Марии Александровне.</footer>
+  <dialog id="modal"></dialog>
+  <div id="selection" hidden></div>
+  <div id="toast" role="status" hidden></div>
+  <input type="file" id="import" accept=".pdf,.txt,.docx,.epub,.jpg,.jpeg,.png,.webp" multiple hidden>
+  <input type="file" id="load" accept=".bookproj" hidden>
+  <input type="file" id="picture" accept="image/png,image/jpeg,image/webp" hidden>
+</body>
+</html>
