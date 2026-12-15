@@ -71,6 +71,7 @@ function validate(b){
       check(typeof a.id==='string'&&/^[\w-]+$/.test(a.id)&&(!a.src||imageOK(a.src)))
       check(typeof a.text==='string'&&(!a.quote||typeof a.quote==='string'))
       if(a.audio)check(audioOK(a.audio)&&!a.src)
+      if(a.markerPos)check([a.markerPos.x,a.markerPos.y].every(n=>Number.isFinite(n)&&n>=0&&n<=100))
       a.public=a.public===true
     }
   }
@@ -115,7 +116,7 @@ function unpack(bytes){
 }
 function published(b){
   const pages=b.pages.filter(p=>!p.hidden).map(({id,title,html,style,image,ratio,runs,notes})=>({
-    id,title,html:clean(html),style,image,ratio,runs,notes:notes.filter(a=>a.public===true)
+    id,title,html:clean(html),style,image,ratio,runs,notes:notes.map((a,i)=>a.markerPos?a:{...a,markerPos:{x:Math.max(5,94-Math.floor(i/8)*11),y:7+(i%8)*12}}).filter(a=>a.public===true)
   }))
   const ids=new Set(pages.map(p=>p.id))
   return {title:b.title,lang:b.lang,cover:b.cover,spread:b.spread,design:b.design,pages,toc:b.toc.filter(c=>ids.has(c.target))}

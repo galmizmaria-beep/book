@@ -25,22 +25,20 @@ function reader(book, host) {
   .pdfText{position:absolute;inset:0;overflow:hidden;line-height:1;color:transparent;white-space:pre;user-select:text;cursor:text}
   .pdfText span{position:absolute;transform-origin:0 0}.pdfText span::selection{background:#0077ff55}
   .leaf mark{background:var(--mark);color:inherit;border-radius:3px;cursor:pointer}
-  .leaf .marker{position:absolute;z-index:3;min-height:0;padding:0;width:8cqw;height:8cqw;display:grid;place-items:center;cursor:pointer;transform:translate(-50%,-50%);border-radius:50%;border:1px solid #fff9;background:var(--note);color:white;box-shadow:0 2px 5px #0002}
-  .leaf .marker svg{width:55%;height:55%}
+  .leaf .marker{--pin:clamp(24px,9cqw,42px);--edge:calc(var(--pin)/2 + 2px);position:absolute;z-index:7;min-height:0;min-width:0;padding:0;width:var(--pin);height:var(--pin);left:clamp(var(--edge),var(--pin-x),100% - var(--edge));top:clamp(var(--edge),var(--pin-y),100% - var(--edge));display:grid;place-items:center;cursor:pointer;translate:-50% -50%;border-radius:50%;border:2px solid #fff9e8;background:var(--note);color:white;box-shadow:0 2px 4px #3122054d;user-select:none;-webkit-touch-callout:none}
+  .leaf .marker svg{width:63%;height:63%;pointer-events:none}
+  .leaf .marker[data-kind=photo]{background:#0b847f}
+  .leaf .marker[data-kind=audio]{background:#8051c1}
+  .leaf .marker.movable{touch-action:none;cursor:grab}
+  .leaf .marker.moving{cursor:grabbing;transition:none;z-index:10;box-shadow:0 3px 8px #0005,0 0 0 4px #fffd}
+  .leaf .marker[aria-pressed=true]{box-shadow:0 0 0 3px #f4c252,0 3px 8px #0004}
   .leaf .region{position:absolute;border:2px solid #ac7626;background:var(--mark);opacity:.45;pointer-events:none}
-  .leaf figure{position:absolute;margin:0;cursor:pointer;z-index:1;font-size:3.6cqw;line-height:1.2}
-  .leaf figure img{width:100%;display:block}.leaf figcaption{background:var(--paper);padding:3px;text-align:center}
   .pageTurn{pointer-events:none;position:absolute;inset:0;margin:auto;perspective:1600px;z-index:8}
   .sheet{height:100%;position:absolute;top:0;transform-style:preserve-3d;z-index:2;box-shadow:0 6px 22px #261d1938}
   .pageTurn .leaf,.foldShade{position:absolute;top:0;height:100%;border-radius:6px}
   .sheet .leaf,.foldShade{inset:0;width:100%;backface-visibility:hidden}
   .sheet .verso{transform:rotateY(180deg)}.sheet .recto{transform:rotateY(0)}
   .foldShade{z-index:5;backface-visibility:visible}
-  .leaf .mediaRail{position:absolute;display:flex;flex-direction:column;right:1.6%;top:4%;gap:7px;max-height:90%;overflow:auto;scrollbar-width:none;z-index:7;padding:2px 2px 5px}
-  .leaf .mediaRail .marker{position:relative;transform:none;width:clamp(28px,9cqw,42px);height:clamp(28px,9cqw,42px);flex-shrink:0;border:2px solid #fff9e8;box-shadow:0 2px 3px #3122054d}
-  .leaf .mediaRail .marker[data-kind=photo]{background:#0b847f}
-  .leaf .mediaRail .marker[data-kind=audio]{background:#8051c1}
-  .mediaRail .marker svg{width:63%;height:63%}
   @media(prefers-reduced-motion:reduce){.leaf{animation:none!important}}
   `
   const paths={
@@ -168,17 +166,66 @@ function reader(book, host) {
     svg.onpointerup=svg.onpointercancel=svg.onlostpointercapture=()=>{active=null;saveWork()}
     return svg
   }
-  function popup(title,key){
-    const section=$('#popupBody')
+  let lastSource
+  function stopMedia(){
+    const audio=$('#sideBody audio')
+    if(audio&&!audio.paused)audio.pause()
+    for(const pin of stage.querySelectorAll('.marker[aria-pressed=true]'))pin.setAttribute('aria-pressed','false')
+  }
+  function closePanel(){
+    stopMedia()
+    const side=$('#sidePanel')
+    side.hidden=true
+    side.removeAttribute('data-source')
+    $('#sideBody').replaceChildren()
+    $('#notebook').setAttribute('aria-expanded','false')
+    $('#contents').setAttribute('aria-expanded','false')
+    if(lastSource?.isConnected)lastSource.focus({preventScroll:true})
+  }
+  function sidePanel(title,key,source){
+    stopMedia()
+    const side=$('#sidePanel'),section=$('#sideBody')
+    lastSource=source||document.activeElement
     section.replaceChildren()
-    $('#popupTitle').innerHTML=glyph(key)
-    $('#popupTitle').append(document.createTextNode(title))
-    $('dialog').className=key
-    if(!$('dialog').open)$('dialog').showModal()
+    $('#sideTitle').innerHTML=glyph(key)
+    $('#sideTitle').append(document.createTextNode(title))
+    side.className=key
+    side.hidden=false
+    side.dataset.source=source?.dataset.note||''
+    $('#notebook').setAttribute('aria-expanded',String(key==='pad'))
+    $('#contents').setAttribute('aria-expanded',String(key==='contents'))
+    if(source?.classList.contains('marker'))source.setAttribute('aria-pressed','true')
+    section.scrollTop=0
     return section
   }
+  function togglePanel(key,open){
+    if(!$('#sidePanel').hidden&&$('#sidePanel').className===key)closePanel()
+    else open()
+  }
+  function resetPanel(){
+    const panel=sidePanel(t('Исходный текст','Original text'),'undo')
+    node(panel,'p','',t('Вернуть исходный текст на этом развороте? Твои изменения текста на этих страницах исчезнут.','Restore the original text on this spread? Your text edits here will be lost.'))
+    const actions=node(panel,'div','sideActions')
+    const keys=pages.slice(first,first+count).map(p=>'page:'+p.id)
+    node(actions,'button','',t('Отмена','Cancel')).onclick=closePanel
+    node(actions,'button','apply',t('Вернуть текст','Restore text')).onclick=()=>{
+      for(const key of keys)delete work.text[key]
+      saveWork();closePanel();render()
+    }
+  }
+  function answerPanel(p,source){
+    const key='page:'+p.id
+    const panel=sidePanel(t('Мой ответ','My answer'),'text',source)
+    node(panel,'b','',p.title)
+    const field=node(panel,'textarea','answer')
+    field.setAttribute('aria-label',t('Мой ответ','My answer'))
+    field.placeholder=t('Запиши ответ…','Write your answer…')
+    field.value=work.text[key]||''
+    field.oninput=()=>{work.text[key]=field.value;saveWork()}
+    field.focus({preventScroll:true})
+  }
   function openPad(){
-    const body=popup(notebook,'pad')
+    const body=sidePanel(notebook,'pad',$('#notebook'))
     body.innerHTML=`<div class="padOptions">${tool('ruled','pad',t('В линейку','Lines'))}${tool('squared','grid',t('В клетку','Grid'))}${tool('type','text',t('Печатать','Type'))}${tool('sketch','pencil',pencil)}</div>${inkBar('pad')}<div class="padPaper"><textarea spellcheck="false" aria-label="${notebook}" placeholder="${t('Запиши свои мысли…','Write your ideas…')}"></textarea></div>`
     const paper=$('.padPaper'),input=paper.querySelector('textarea')
     function update(){
@@ -198,7 +245,7 @@ function reader(book, host) {
     update()
   }
   function contents(){
-    const section=popup(tocTitle,'contents')
+    const section=sidePanel(tocTitle,'contents',$('#contents'))
     const chapters=book.toc.length?book.toc:pages.map(p=>({target:p.id,title:p.title}))
     for(const ch of chapters){
       const index=pages.findIndex(p=>p.id===ch.target)
@@ -210,7 +257,8 @@ function reader(book, host) {
       node(row,'span','chapterName',ch.title)
       node(row,'span','dots')
       node(row,'span','number',index+1)
-      row.onclick=()=>{$('dialog').close();go(index)}
+      row.dataset.index=index
+      row.onclick=()=>{closePanel();go(index)}
     }
   }
   if(student){
@@ -229,10 +277,8 @@ function reader(book, host) {
     button svg,h2 svg{width:21px;height:21px;flex-shrink:0}button:disabled{opacity:.42;cursor:default}
     button:enabled:hover{filter:brightness(.96);transform:translateY(-1px)}
     button:focus-visible,input:focus-visible{outline:3px solid #ec8c2c;outline-offset:2px}
-    header,nav,.inkBar,.padOptions,.popHead,#tools{display:flex;align-items:center;gap:9px}
-    header,nav{justify-content:center;padding:11px 16px;flex-shrink:0}
-    header{box-shadow:0 2px 10px #313c261c;z-index:2;padding-right:16px}
-    header b{flex:1;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;font:bold clamp(16px,2vw,24px) Georgia,serif;text-align:center}
+    nav,.inkBar,.padOptions,#tools{display:flex;align-items:center;gap:9px}
+    nav{justify-content:center;flex-shrink:0}
     #contents{background:#e2efd2;color:#335d36}
     #pencil,#sketch{background:#ffe5a7;color:#714319}
     #editMode,#type{background:#dfecff;color:#284f8b}
@@ -246,15 +292,6 @@ function reader(book, host) {
     #progress div{height:100%;border-radius:inherit;background:var(--accent);transition:width .25s}
     footer{text-align:center;color:#647767;font-size:10px;padding:3px 6px 7px}
     #saveHint{font-size:12px;text-align:center;color:#8f4e1b}
-    dialog{border:2px solid #fff9e7;border-radius:23px;background:#fffcf3;color:#233f34;width:min(92vw,540px);max-height:92dvh;overflow:auto;padding:0;box-shadow:0 20px 70px #16281752}
-    dialog::backdrop{background:#17362875;backdrop-filter:blur(4px)}
-    .popHead{position:sticky;top:0;background:#f4f4e2;z-index:5;padding:12px 18px;border-bottom:1px solid #dddec6}
-    .popHead h2{flex:1;display:flex;gap:10px;align-items:center;font:bold 24px Georgia,serif;margin:0}
-    #popupBody{padding:15px 20px 20px;overflow-wrap:anywhere}
-    #popupBody p,#popupBody blockquote{white-space:pre-wrap;line-height:1.55}
-    #popupBody blockquote{margin:5px auto;padding:10px 16px;border-left:4px solid #e5ba59;background:#ffefbe}
-    dialog.photo,dialog.pad{width:min(94vw,800px)}
-    dialog img{display:block;max-width:100%;max-height:66dvh;border-radius:12px;margin:auto}
     audio{width:100%;display:block;margin:10px auto}
     .chapterRow{display:grid;grid-template-columns:26px minmax(0,auto) minmax(8px,1fr) 36px;gap:10px;align-items:center;text-align:left;width:100%;padding:11px 8px 11px calc(9px + 14px * var(--level));border:0;box-shadow:none;background:transparent}
     .chapterRow[aria-current]{background:#e5f1d7;color:#2d5935}
@@ -272,28 +309,87 @@ function reader(book, host) {
     .drawingOn .marker{z-index:6}
     @media(prefers-reduced-motion:reduce){button,#progress div{transition:none!important}}
     .copy[contenteditable=true]{outline:3px dashed #3581c4;outline-offset:-6px;cursor:text}
-    .answer{position:absolute;z-index:3;left:8%;top:70%;width:84%;height:23%;border-radius:8px;background:#fffbd9df;border:1px dashed #9f8a51;color:#213e34;resize:none;font:4.7cqw/1.4 Georgia;padding:2%}
-    @media(max-width:800px){header,#tools{gap:7px}header{padding:9px 10px}header button{padding:8px}header b{font-size:16px}#tools span{display:none}#tools #notebook span{display:inline}.padOptions button{font-size:13px;padding:6px}}
-    @media(max-width:540px){header b{display:none}header{justify-content:space-between}#contents span{display:none}#stage{background-size:cover}.chapterName{font-size:16px}#popupBody{padding:10px}.padOptions{gap:5px}.padOptions button{min-height:35px}.padOptions svg{width:15px}}
+    @media(max-width:800px){#tools span{display:none}#tools #notebook span{display:inline}.padOptions button{font-size:13px;padding:6px}}
+    @media(max-width:540px){#contents span{display:none}#stage{background-size:cover}.chapterName{font-size:16px}.padOptions{gap:5px}.padOptions button{min-height:35px}.padOptions svg{width:15px}}
     @media(max-width:370px){#tools #notebook span{display:none}}
-    @media(max-height:430px){footer{display:none}header,nav{padding-block:4px}button{min-height:32px}#stage .spread{box-shadow:0 4px 6px #0005}}
+    @media(max-height:430px){footer{display:none}button{min-height:32px}#stage .spread{box-shadow:0 4px 6px #0005}}
+    #desk{display:flex;flex:1;min-height:0;min-width:0;overflow:hidden}
+    #reading{display:flex;flex-direction:column;min-width:0;min-height:0;flex:1}
+    #stage{min-width:0;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+    #sidePanel{display:flex;flex-direction:column;min-width:0;width:clamp(310px,36%,625px);background:#fffdf6;border-left:1px solid #d5dac8;box-shadow:-5px 0 24px #1a3e2914;color:#233f34;container-type:inline-size}
+    .sideHead{display:flex;align-items:center;gap:12px;padding:14px 18px;background:#e7f2d9;border-bottom:1px solid #0001}
+    .sideHead h2{flex:1;display:flex;align-items:center;gap:10px;font:700 clamp(18px,5.5cqw,26px)/1.3 Georgia,serif;margin:0}
+    .sideHead h2 svg{width:26px;height:26px}
+    #sidePanel.pad .sideHead,#sidePanel.audio .sideHead{background:#eee7ff;color:#583b82}
+    #sidePanel.photo .sideHead{background:#d7f0eb;color:#146558}
+    #sidePanel.note .sideHead{background:#fff0c8;color:#754325}
+    #sideBody{display:flex;flex:1;flex-direction:column;overflow:auto;min-height:0;overflow-wrap:anywhere;padding:clamp(10px,4cqw,24px);gap:12px;scrollbar-width:thin}
+    #sideBody>*{flex-shrink:0;min-width:0}
+    #sideBody p,#sideBody blockquote{margin:0;white-space:pre-wrap;line-height:1.55}
+    #sideBody blockquote{padding:10px 16px;border-left:4px solid #e5ba59;background:#ffefbe;border-radius:4px 12px 12px 4px}
+    #sideBody img{display:block;width:100%;height:auto;max-height:68dvh;object-fit:contain;border-radius:12px}
+    #sidePanel.contents #sideBody{gap:4px}
+    #sidePanel.audio #sideBody{justify-content:safe center}
+    #sidePanel.audio #sideBody:before{content:'';height:72px;background:repeating-linear-gradient(90deg,#8969c9 0 4px,transparent 4px 10px);clip-path:polygon(0 46%,8% 32%,12% 41%,25% 7%,31% 29%,36% 20%,45% 46%,52% 32%,58% 38%,67% 0,74% 30%,85% 13%,95% 40%,100% 48%,100% 52%,95% 60%,85% 87%,74% 70%,67% 100%,58% 62%,52% 68%,45% 54%,36% 80%,31% 71%,25% 93%,12% 59%,8% 68%,0 54%);flex-shrink:0}
+    .sideActions{display:flex;flex-wrap:wrap;gap:8px}
+    .sideActions .apply{background:var(--accent);color:var(--contrast)}
+    #sideBody .answer{width:100%;flex:1;min-height:160px;border-radius:12px;border:1px solid #d7d4be;resize:none;padding:14px;font:18px/1.5 Georgia,serif;background:#fffbed}
+    .leaf .answerPin{background:#306da0;--pin-x:9%;--pin-y:91%}
+    #sidePanel.pad .padPaper{flex:1;min-height:165px;height:auto;margin:0}
+    #sidePanel.pad .padOptions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:2px}
+    #sidePanel .padOptions button{font-size:14px;min-height:35px;padding:5px;line-height:1.1}
+    .readerFoot{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 18px;padding:10px 14px 4px;background:#fffcf3;border-top:1px solid #e2e8d7}
+    .readerFoot nav{padding:0}
+    .readerFoot b{font:bold clamp(16px,1.4vw,22px) Georgia,serif;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+    #tools{gap:8px}
+    #tools button[aria-expanded=true]{outline:2px solid currentColor;outline-offset:1px}
+    @media(max-width:1140px){.readerFoot b{display:none}#tools button{padding-inline:9px}#tools span{display:none}#tools #notebook span,#tools #contents span{display:inline}}
+    @media(max-width:850px){#tools #contents span{display:none}#progress{width:64px}.readerFoot{gap:9px;padding-inline:6px}}
+    @media(max-width:670px){
+      #desk{flex-direction:column;overflow-y:auto}
+      #reading{flex:1 0 205px}
+      #sidePanel{width:100%;height:44%;min-height:175px;border-left:none;border-top:1px solid #d5dac8;box-shadow:none;flex-shrink:0}
+      .sideHead{padding:5px 12px}.sideHead h2{font-size:18px}.sideHead button{padding:4px;min-height:32px}
+      #sideBody{padding:9px 13px;gap:8px}
+      #sidePanel.pad .padOptions{grid-template-columns:repeat(4,minmax(0,1fr))}
+      #sidePanel.pad .padOptions button{font-size:11px;padding-inline:1px;gap:2px}
+      #sidePanel.pad .padOptions svg{width:13px}
+      #sideBody img{max-height:30dvh}
+      .readerFoot{padding:6px 4px 3px;gap:6px}
+      .readerFoot nav,#tools{gap:5px}
+      .readerFoot button{min-width:32px;min-height:34px;padding:5px!important;border-radius:11px}
+      #tools #notebook span,#progress{display:none}
+      nav input{width:36px;font-size:13px}
+      footer{font-size:9px}
+    }
+    @media(max-height:460px){.readerFoot{padding-block:5px}.sideHead{padding-block:5px}}
     `
-    document.body.insertAdjacentHTML('beforeend',`<header>${tool('contents','contents',tocTitle)}<b></b><div id="tools">${tool('pencil','pencil',pencil)}${tool('editMode','text',edit)}${tool('notebook','pad',notebook)}</div></header>${inkBar('page')}<main id="stage"></main><nav>${tool('back','back',t('Назад','Back'),true)}<input id="jump" inputmode="numeric" aria-label="${t('Страница','Page')}"> / ${pages.length}<div id="progress"><div></div></div>${tool('forward','forward',t('Далее','Next'),true)}</nav><div id="saveHint" role="status"></div><footer>Все права защищены и принадлежат Гальмиз Марии Александровне.</footer><dialog><div class="popHead"><h2 id="popupTitle"></h2>${tool('close','close',t('Закрыть','Close'),true)}</div><section id="popupBody"></section></dialog>`)
-    $('header b').textContent=book.title
-    $('#close').onclick=()=>$('dialog').close()
-    $('dialog').onclose=()=>$('#popupBody').replaceChildren()
-    $('#contents').onclick=contents
-    $('#notebook').onclick=openPad
+    document.body.insertAdjacentHTML('beforeend',`
+      <div id="desk">
+        <main id="reading"><div id="stage"></div></main>
+        <aside id="sidePanel" aria-labelledby="sideTitle" hidden>
+          <div class="sideHead"><h2 aria-live="polite" id="sideTitle"></h2>${tool('close','close',t('Закрыть','Close'),true)}</div>
+          <section id="sideBody"></section>
+        </aside>
+      </div>
+      ${inkBar('page')}
+      <div class="readerFoot">
+        <b></b>
+        <nav>${tool('back','back',t('Назад','Back'),true)}<input id="jump" inputmode="numeric" aria-label="${t('Страница','Page')}"> / ${pages.length}<div id="progress"><div></div></div>${tool('forward','forward',t('Далее','Next'),true)}</nav>
+        <div id="tools">${tool('contents','contents',tocTitle)}${tool('pencil','pencil',pencil)}${tool('editMode','text',edit)}${tool('notebook','pad',notebook)}</div>
+      </div>
+      <div id="saveHint" role="status"></div><footer>Все права защищены и принадлежат Гальмиз Марии Александровне.</footer>`)
+    $('.readerFoot b').textContent=book.title
+    $('#close').onclick=closePanel
+    $('#contents').onclick=()=>togglePanel('contents',contents)
+    $('#notebook').onclick=()=>togglePanel('pad',openPad)
     $('#pageBar').hidden=true
-    const resetText=node($('header'),'button','')
+    const resetText=node($('#tools'),'button','')
     resetText.title=t('Вернуть исходный текст на этом развороте','Restore original text on this spread')
     resetText.innerHTML=glyph('undo')
     resetText.hidden=true
-    resetText.onclick=()=>{
-      if(!confirm(resetText.title+'?'))return
-      for(const p of pages.slice(first,first+count))delete work.text['page:'+p.id]
-      saveWork();render()
-    }
+    resetText.setAttribute('aria-label',resetText.title)
+    resetText.onclick=resetPanel
     wireInk('page',()=>pages.slice(first,first+count).map(p=>'page:'+p.id))
     function mode(draw,type){
       writing=draw;editMode=type
@@ -304,6 +400,8 @@ function reader(book, host) {
       }
       $('#pageBar').hidden=!writing
       resetText.hidden=!editMode
+      if(editMode&&pages[current].image)answerPanel(pages[current],$('#editMode'))
+      if(!editMode&&['text','undo'].includes($('#sidePanel').className))closePanel()
       render()
     }
     $('#pencil').onclick=()=>mode(!writing,false)
@@ -323,7 +421,11 @@ function reader(book, host) {
   function show(a,p){
     if(host)return host.open(a,p)
     const kind=a.src?'photo':a.audio?'audio':'note'
-    const panel=popup(labels[kind],kind)
+    const button=[...stage.querySelectorAll('.spread .marker')].find(el=>el.dataset.note===a.id)
+    current=pages.indexOf(p)
+    $('#jump').value=current+1
+    if($('#sidePanel').dataset.source===a.id&&!$('#sidePanel').hidden)return closePanel()
+    const panel=sidePanel(labels[kind],kind,button)
     if(a.audio){
       const player=node(panel,'audio','')
       player.controls=true;player.src=a.audio
@@ -331,7 +433,7 @@ function reader(book, host) {
     }
     if(a.quote)node(panel,'blockquote','',a.quote)
     if(a.src){const img=node(panel,'img','');img.src=a.src;img.alt=a.alt}
-    node(panel,'p','',a.text)
+    if(a.text)node(panel,'p','',a.text)
   }
   // Match by character offset as well as text, to disambiguate repeated quotes.
   function highlight(root,a,p){
@@ -416,11 +518,10 @@ function reader(book, host) {
     const key='page:'+p.id
     if(p.image){
       if(editMode||work.text[key]){
-        const note=node(leaf,'textarea','answer')
-        note.placeholder=t('Мой ответ…','My answer…')
-        note.value=work.text[key]||''
-        note.readOnly=!editMode
-        note.oninput=()=>{work.text[key]=note.value;saveWork()}
+        const pin=node(leaf,'button','marker answerPin')
+        pin.innerHTML=glyph('text')
+        pin.setAttribute('aria-label',t('Мой ответ','My answer'))
+        pin.onclick=()=>{current=pages.indexOf(p);answerPanel(p,pin)}
       }
     }else if(editMode){
       ;[...root.querySelectorAll('img,a')].forEach((el,i)=>{if(!el.hasAttribute('data-source'))el.dataset.source=i})
@@ -473,6 +574,67 @@ function reader(book, host) {
       if(['left','center','right','justify'].includes(align))el.style.textAlign=align
     }
     root.replaceChildren(tmp.content)
+  }
+  // Coordinates describe the centre of the icon as a percentage of its own leaf.
+  function placeMarker(button,leaf,a,p,order){
+    const original=a.markerPos||{x:94-Math.floor(order/8)*11,y:7+(order%8)*12}
+    const clamp=(n,pad)=>Math.max(pad,Math.min(100-pad,n))
+    function place(pos){
+      const x=clamp(pos.x,0),y=clamp(pos.y,0)
+      button.style.setProperty('--pin-x',x+'%')
+      button.style.setProperty('--pin-y',y+'%')
+    }
+    place(original)
+    if(!host)return
+    button.classList.add('movable')
+    button.setAttribute('aria-description',t('Перетащите или двигайте стрелками. Нажмите для редактирования.','Drag or use arrow keys to move. Click to edit.'))
+    let drag,ignore=false
+    function fromPoint(e){
+      const r=drag.rect
+      const x=100*(e.clientX-r.left-drag.dx)/r.width
+      const y=100*(e.clientY-r.top-drag.dy)/r.height
+      return {x:+clamp(x,drag.padX).toFixed(2),y:+clamp(y,drag.padY).toFixed(2)}
+    }
+    button.onpointerdown=e=>{
+      if(e.button!==0||drag||e.isPrimary===false)return
+      const rect=leaf.getBoundingClientRect(),box=button.getBoundingClientRect()
+      if(!rect.width||!rect.height)return
+      ignore=false
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,rect,dx:e.clientX-box.left-box.width/2,dy:e.clientY-box.top-box.height/2,
+        padX:Math.min(50,(box.width/2+2)/rect.width*100),padY:Math.min(50,(box.height/2+2)/rect.height*100)}
+      button.setPointerCapture?.(e.pointerId)
+    }
+    button.onpointermove=e=>{
+      if(!drag||drag.id!==e.pointerId)return
+      if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4)return
+      drag.moved=true
+      button.classList.add('moving')
+      place(fromPoint(e))
+    }
+    button.onpointerup=e=>{
+      if(!drag||drag.id!==e.pointerId)return
+      const pos=drag.moved?fromPoint(e):null
+      drag=null
+      button.classList.remove('moving')
+      if(!pos)return
+      ignore=true
+      e.preventDefault()
+      host.move(a,p,pos)
+    }
+    button.onpointercancel=button.onlostpointercapture=()=>{
+      if(drag){drag=null;place(original);button.classList.remove('moving')}
+    }
+    button.addEventListener('click',e=>{
+      if(ignore){ignore=false;e.preventDefault();e.stopImmediatePropagation()}
+    },true)
+    button.onkeydown=e=>{
+      const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]
+      if(!delta)return
+      e.preventDefault();e.stopPropagation()
+      const step=e.shiftKey?5:1
+      host.move(a,p,{x:clamp(original.x+delta[0]*step,0),y:clamp(original.y+delta[1]*step,0)})
+      ;[...stage.querySelectorAll('.spread .marker')].find(el=>el.dataset.note===a.id)?.focus({preventScroll:true})
+    }
   }
   function render(direction=0){
     const width=stage.clientWidth,height=stage.clientHeight
@@ -529,7 +691,7 @@ function reader(book, host) {
         root.onscroll()
       }
       if(root&&scrollPositions.has(p.id))root.scrollTop=scrollPositions.get(p.id)
-      let rail
+      let markerIndex=0
       for(const a of p.notes){
         if(root&&!editMode)highlight(root,a,p)
         if(a.rect){
@@ -537,29 +699,28 @@ function reader(book, host) {
           for(const k of ['left','top','width','height'])rect.style[k]=a.rect[k]+'%'
           rect.style.backgroundColor=a.color||settings.mark
         }
-        if(a.src&&!a.popup){
-          const fig=node(leaf.querySelector('.imageFrame')||leaf,'figure','')
-          Object.assign(fig.style,{width:a.w+'%',left:a.x+'%',top:a.y+'%'})
-          const img=node(fig,'img','');img.src=a.src;img.alt=a.alt
-          if(a.text)node(fig,'figcaption','',a.text)
-          fig.onclick=()=>show(a,p)
-        }
-        rail??=node(leaf,'div','mediaRail')
         const kind=a.src?'photo':a.audio?'audio':'note'
-        const button=node(rail,'button','marker')
+        const button=node(leaf,'button','marker')
         button.dataset.kind=kind
-        button.title=labels[kind]+(a.text||a.alt?' · '+(a.text||a.alt):'')
-        button.setAttribute('aria-label',button.title)
+        button.setAttribute('aria-label',labels[kind]+(a.text||a.alt?' · '+(a.text||a.alt):''))
+        if(host)button.title=t('Перетащите для перемещения. Нажмите для настройки.','Drag to move. Click to edit.')
         button.dataset.note=a.id
         button.innerHTML=glyph(kind)
         if(!a.public)button.style.background='#6d7880'
         button.onclick=()=>show(a,p)
+        if(student)button.setAttribute('aria-pressed',String($('#sidePanel').dataset.source===a.id))
+        placeMarker(button,leaf,a,p,markerIndex++)
       }
       if(student)studentLayer(leaf,p,root)
     }
     transition(previous,spread,direction,{...book.design,...pages[current].style})
     if(host)host.pager(first,count)
     else{
+      for(const row of document.querySelectorAll('.chapterRow')){
+        const n=Number(row.dataset.index)
+        if(n>=first&&n<first+count)row.setAttribute('aria-current','page')
+        else row.removeAttribute('aria-current')
+      }
       $('#progress div').style.width=(first+count)*100/pages.length+'%'
       $('#jump').value=current+1
       $('#back').disabled=first===0
@@ -571,6 +732,11 @@ function reader(book, host) {
     const dir=Math.sign(i-current)
     current=i
     if(host)return host.go(i,dir)
+    const panel=$('#sidePanel')
+    if(!panel.hidden&&['undo','text'].includes(panel.className)){
+      if(editMode&&pages[i].image)answerPanel(pages[i],$('#editMode'))
+      else closePanel()
+    }else if(editMode&&pages[i].image&&panel.hidden)answerPanel(pages[i],$('#editMode'))
     render(dir)
   }
   function turn(dir){go(dir<0?first-1:first+count)}
@@ -579,15 +745,17 @@ function reader(book, host) {
     $('#back').onclick=()=>turn(-1)
     $('#forward').onclick=()=>turn(1)
     document.onkeydown=e=>{
-      if(editMode||e.target.matches('input,textarea')||$('dialog').open)return
+      if(e.key==='Escape'&&!$('#sidePanel').hidden){closePanel();return}
+      if(editMode||e.target.matches('input,textarea,audio')||e.target.closest('[contenteditable=true]'))return
       if(e.key==='ArrowRight')turn(1)
       if(e.key==='ArrowLeft')turn(-1)
     }
     new ResizeObserver(()=>render()).observe(stage)
   }
   let x
-  stage.ontouchstart=e=>{x=e.touches[0].clientX}
+  stage.ontouchstart=e=>{x=e.target.closest('.marker')?null:e.touches[0].clientX}
   stage.ontouchend=e=>{
+    if(x==null)return
     const d=e.changedTouches[0].clientX-x
     if(!writing&&!editMode&&Math.abs(d)>60&&!window.getSelection().toString())turn(Math.sign(-d))
   }

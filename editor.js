@@ -144,9 +144,15 @@ function draw(){
 }
 function preview(direction=0){
   $('#selection').hidden=true
-  view=reader(b,{index,device,direction,go,pager,open:(a,p)=>{
-    index=b.pages.indexOf(p);panel();a.audio?audioPanel(a):a.src?art(a):note(a)
-  }})
+  view=reader(b,{index,device,direction,go,pager,
+    move:(a,p,pos)=>change(()=>{
+      index=b.pages.indexOf(p)
+      a.markerPos=pos
+    }),
+    open:(a,p)=>{
+      index=b.pages.indexOf(p);panel();a.audio?audioPanel(a):a.src?art(a):note(a)
+    }
+  })
   icons()
 }
 function pager(first,count){
@@ -205,7 +211,7 @@ function panel(){
   }
   if(tab===3||tab===4)out+=settings(tab)
   if(tab===5||tab===6){
-    out+=hint(t('Выделите фразу в книге или добавьте материал ко всей странице.','Select text or add material to the page.'))+
+    out+=hint(t('Перетащите значок в нужное место на странице. Щелчок по значку открывает настройки.','Drag an icon to place it on the page. Click to edit.'))+
       btn(tab===5?'note':'art','plus',tab===5?t('Добавить заметку','Add note'):t('Создать иллюстрацию','Create illustration'),'wide tint')
     if(tab===6)out+=btn('audio','headphones',t('Добавить аудио','Add audio'),'wide audioButton')+hint(t('MP3, WAV, M4A, OGG, AAC, FLAC, WebM','MP3, WAV, M4A, OGG, AAC, FLAC, WebM'))
     if(p.image)out+=btn('area','scan',t('Выделить область','Select area'),'wide')
@@ -399,12 +405,9 @@ function note(a={}){
 function attach(a){
   const p=current()
   dialog(t('Размещение','Placement'),`<img src="${a.src}" style="max-height:110px;max-width:100%" alt="">`+field(t('Цитата','Quote'),'quote',a.quote)+field(t('Подпись','Caption'),'caption',a.text)+field(t('Альтернативный текст','Alternative text'),'alt',a.alt)+
-    select(t('Показ','Display'),'placement',[['inline',t('На странице','On page')],['popup',t('По маркеру','On click')]],a.popup===false?'inline':'popup')+
-    '<div class="row">'+[['x','X',10],['y','Y',10],['w',t('Ширина','Width'),40]].map(([k,label,v])=>field(label+' %',k,a[k]??v,'number','min="0" max="100"')).join('')+'</div>'+
+    hint(t('Перетащите значок картинки на странице. Ученик откроет её в боковой панели.','Drag the image icon into place. It opens in the side panel.'))+
     check(t('Показывать ученикам','Show to students'),'public',a.public??true)+(a.id?btn('deleteNote:'+a.id,'trash-2',delLabel(),'danger'):''),()=>{
-      const val=k=>Math.min(100,Math.max(0,+$('#'+k).value))
-      const w=Math.max(5,val('w'))
-      const item={...a,id:a.id||uid(),quote:$('#quote').value,text:$('#caption').value,alt:$('#alt').value,w,x:Math.min(100-w,val('x')),y:Math.min(95,val('y')),popup:$('#placement').value==='popup',public:$('#public').checked}
+      const item={...a,id:a.id||uid(),quote:$('#quote').value,text:$('#caption').value,alt:$('#alt').value,popup:true,public:$('#public').checked}
       change(()=>{if(a.id)Object.assign(a,item);else p.notes.push(item);if(!b.gallery.includes(a.src))b.gallery.push(a.src)})
     },t('Прикрепить','Attach'))
 }
@@ -512,7 +515,7 @@ function publish(kind){
   if(kind==='html')return download(html,b.title+'.html','text/html')
   if(kind==='test'){
     modal.className='student'
-    modal.innerHTML=sq('close','x',closeLabel(),'')+'<iframe sandbox="allow-scripts allow-popups" title="Student"></iframe>'
+    modal.innerHTML=sq('close','x',closeLabel(),'')+'<iframe sandbox="allow-scripts" title="Student"></iframe>'
     modal.querySelector('iframe').srcdoc=html
     icons();modal.showModal()
     return
@@ -521,17 +524,17 @@ function publish(kind){
   const file='book-'+data.pages[0].id.slice(0,8)+'.html'
   const hosted='https://galmizmaria-beep.github.io/book/'+file
   const kb=s=>(new Blob([s]).size/1024).toFixed(1)+' KB'
-  dialog(genLabel(),`<div class="genLead">${icon(instant?'circle-check':'file-up')}<div><h3>${instant?t('Код книги готов','Code ready'):t('Сначала разместите HTML','Host the HTML first')}</h3>${hint(instant?t('Скопируйте код и вставьте как внешнее содержимое. После правок скопируйте код заново.','Copy the code into external content. Copy it again after editing.'):t('Для короткой ссылки книга слишком большая. Скачайте HTML и разместите на HTTPS-хостинге. Код ниже рассчитан на размещение в вашем репозитории. Для другого сайта замените адрес.','This book needs hosting. Download the HTML, upload it to an HTTPS host, then use the suggested GitHub Pages address or replace it.'))}</div></div>`+
+  dialog(genLabel(),`<div class="genLead">${icon(instant?'circle-check':'file-up')}<div><h3>${instant?t('Код книги готов','Code ready'):t('Сначала разместите HTML','Host the HTML first')}</h3>${hint(instant?t('Скопируйте код и вставьте как внешнее содержимое. После правок скопируйте код заново.','Copy the code into external content. Copy it again after editing.'):t('Для короткой ссылки книга слишком большая. Скачайте HTML и разместите на HTTPS-хостинге. Укажите прямой адрес файла ниже.','This book needs hosting. Download the HTML, upload it to an HTTPS host, then check the file address below.'))}</div></div>`+
     `<div class="row">${field(t('Ширина','Width'),'width','100%')}${field(t('Высота','Height'),'height','650')}</div>`+
-    field(t('Ссылка на книгу','Book link'),'url',instant||hosted,'url','placeholder="https://…"')+
+    field(t('Адрес читалки','Book link'),'url',instant||hosted,'url','placeholder="https://…"')+
     `<label>${t('Код для Genially','Code for Genially')}<textarea id="code" readonly spellcheck="false"></textarea></label><div id="codeInfo" role="status"></div>`+
     btn('copy','copy',t('Скопировать код','Copy code'),'wide primary')+
     `<a id="link" hidden target="_blank" rel="noopener noreferrer">${t('Открыть книгу в браузере ↗','Open book in browser ↗')}</a>`+
     `<details ${instant?'':'open'}><summary>${t('Файл для хостинга и короткий код','Hosted file and short embed code')}</summary>`+
-    hint(t('Если Genially обрезает длинный код, скачайте HTML ниже. Для своего сайта укажите прямой адрес файла. Для GitHub Pages загрузите файл в корень репозитория book и нажмите «Подставить адрес». Все материалы книги будут публичными.','If Genially trims the code, download the HTML and use a hosted URL. For GitHub Pages upload it to the root of book and choose “Use address”. The book will be public.'))+
+    hint(t('Если Genially обрезает длинный код, скачайте HTML ниже. Для своего сайта укажите прямой адрес файла. После загрузки проверьте, что страница доступна по указанному адресу.','If Genially trims the code, download the HTML and use a hosted URL. Check that the file is available at the selected address.'))+
     btn('compress','download',t('Скачать сжатый HTML','Download optimized HTML'),'wide tint')+
-    `<div id="sizeInfo">${esc(file)} · ${kb(html)}</div><a href="https://github.com/galmizmaria-beep/book/upload/main" target="_blank" rel="noopener noreferrer">${t('Загрузить файл на GitHub ↗','Upload on GitHub ↗')}</a>`+
-    btn('hosted','link',t('Подставить адрес GitHub Pages','Use GitHub Pages address'),'wide')+
+    `<div id="sizeInfo">${esc(file)} · ${kb(html)}</div>`+
+    btn('hosted','link',t('Подставить адрес файла','Use file address'),'wide')+
     (instant?btn('instant','rotate-ccw',t('Вернуть встроенную книгу','Restore embedded book'),'wide'):'')+'</details>')
   const update=()=>{
     $('#code').value=''
@@ -626,12 +629,31 @@ function dispatch(action,value){
     case 'edit':return editText(p)
     case 'format':{
       const [cmd,arg]=value.split(':')
-      let param=arg
-      if(cmd==='createLink'){
-        param=prompt('https://')
-        if(!/^https?:\/\//i.test(param))return
+      if(cmd!=='createLink')return document.execCommand(cmd,false,arg)
+      const selection=window.getSelection()
+      if(!selection.rangeCount||selection.isCollapsed||!$('#text').contains(selection.anchorNode))return toast(t('Сначала выделите текст ссылки','Select the link text first'))
+      const range=selection.getRangeAt(0).cloneRange()
+      $('#insertLink')?.remove()
+      const row=document.createElement('div')
+      row.className='row'
+      row.id='insertLink'
+      row.innerHTML='<input type="url" required placeholder="https://…" aria-label="URL">'+sq('applyLink','check',addLabel())+sq('cancelLink','x',closeLabel())
+      $('#tools').after(row)
+      icons()
+      const input=row.querySelector('input')
+      input.focus()
+      function apply(){
+        if(!input.reportValidity()||!/^https?:\/\//i.test(input.value))return
+        $('#text').focus()
+        selection.removeAllRanges()
+        selection.addRange(range)
+        document.execCommand('createLink',false,input.value)
+        row.remove()
       }
-      return document.execCommand(cmd,false,param)
+      row.querySelector('[data-action=applyLink]').onclick=apply
+      row.querySelector('[data-action=cancelLink]').onclick=()=>row.remove()
+      input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();apply()}}
+      return
     }
     case 'split':return split()
     case 'pageName':return rename(t('Название страницы','Page title'),p.title,title=>change(()=>p.title=title))
@@ -744,7 +766,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='ArrowRight')view.turn(1)
   if(e.key==='ArrowLeft')view.turn(-1)
 })
-$('#stage').addEventListener('pointerup',()=>setTimeout(selectText,20))
+$('#stage').addEventListener('pointerup',e=>{if(!e.target.closest('.marker'))setTimeout(selectText,20)})
 $('#stage').addEventListener('pointerdown',e=>{
   $('#selection').hidden=true
   if($('#inlineText'))return

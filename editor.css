@@ -174,9 +174,9 @@ dialog.student>button{position:absolute;top:8px;right:9px;z-index:3}
 .tocLine:nth-child(3n) .tocNum{background:#ece0fa;color:#673992}
 #modal audio{width:100%;margin-top:16px}
 #modal.student{display:none}
-#modal.student[open]{display:flex;flex-direction:column;background:#eef5e5;padding-top:40px}
-#modal.student>button{top:2px;right:5px;min-height:34px}
-#modal.student:before{content:'Режим ученика';position:absolute;top:10px;left:15px;font-weight:850}
+#modal.student[open]{display:flex;flex-direction:column;background:#eef5e5;padding-bottom:40px}
+#modal.student>button{top:auto;bottom:2px;right:5px;min-height:34px}
+#modal.student:before{content:'Режим ученика';position:absolute;bottom:10px;left:15px;font-weight:850}
 html[lang=en] #modal.student:before{content:'Student view'}
 #modal.student iframe{min-height:0;flex:1}
 .genLead{display:flex;align-items:flex-start;gap:12px;padding:15px;margin-top:12px;background:#edf5e6;border-radius:14px}
@@ -193,3 +193,7 @@ html[lang=en] #modal.student:before{content:'Student view'}
 @container (max-width:625px){.view span{display:none}#controls .row{gap:4px}}
 @container (max-width:450px){.segments button.sq,.quick button.sq{width:29px;padding:0}.segments button{padding:0 5px}.quick{border:0;gap:1px;padding:0}.sep{display:none}}
 @container (max-width:360px){[data-action=device][data-value=tablet]{display:none}.segments button.sq,.quick button.sq{width:28px}.view svg{width:14px}}
+
+#stage .marker.movable:hover{color:white;filter:brightness(1.08);border-color:#fff}
+#stage .marker.movable[data-kind=note]:hover{background:var(--note)}
+#stage:has(#inlineText) .marker{pointer-events:none;opacity:.35}
