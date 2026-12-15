@@ -138,14 +138,14 @@ function draw(){
     btn('gen','blocks','Genially','gen')+btn('test','play',t('Тест','Test'),'test')+btn('html','download',exportLabel(),'primary')
   $('#project').innerHTML=sq('mobile','sliders-horizontal',t('Настройки','Settings'),'mobile')+`<button class="projectName plain" data-action="rename" title="${editLabel()}"><span>${esc(b.title)}</span>${icon('pencil')}</button><div id="saved"></div>`
   statusLine()
-  $('#controls').innerHTML=`<div class="segments view">${btn('single','file',t('Страница','Page'),b.spread?'':'on')}${btn('spread','book-open',t('Разворот','Spread'),b.spread?'on':'')}</div><div class="row"><div class="segments">${[['desktop','monitor',t('Компьютер','Desktop')],['tablet','tablet',t('Планшет','Tablet')],['phone','smartphone',t('Телефон','Phone')]].map(([k,i,l])=>sq('device:'+k,i,l,device===k?'on':'')).join('')}</div><div class="sep"></div>${sq('full',$('#preview').classList.contains('expanded')?'minimize':'maximize',t('Полный экран','Full screen'))}</div>`
+  $('#controls').innerHTML=`<div class="segments view">${btn('single','file',t('Страница','Page'),b.spread?'':'on')}${btn('spread','book-open',t('Разворот','Spread'),b.spread?'on':'')}</div><div class="row quick"></div><div class="row"><div class="segments">${[['desktop','monitor',t('Компьютер','Desktop')],['tablet','tablet',t('Планшет','Tablet')],['phone','smartphone',t('Телефон','Phone')]].map(([k,i,l])=>sq('device:'+k,i,l,device===k?'on':'')).join('')}</div><div class="sep"></div>${sq('full',$('#preview').classList.contains('expanded')?'minimize':'maximize',t('Полный экран','Full screen'))}</div>`
   panel()
   preview()
 }
 function preview(direction=0){
   $('#selection').hidden=true
   view=reader(b,{index,device,direction,go,pager,open:(a,p)=>{
-    index=b.pages.indexOf(p);panel();a.src?art(a):note(a)
+    index=b.pages.indexOf(p);panel();a.audio?audioPanel(a):a.src?art(a):note(a)
   }})
   icons()
 }
@@ -155,6 +155,8 @@ function pager(first,count){
     `<div class="pageCount"><span>${count===2?t('Страницы','Pages'):t('Страница','Page')}</span><input id="jump" inputmode="numeric" aria-label="${goLabel()}" value="${count===2?(first+1)+'–'+(first+2):index+1}"> ${t('из','of')} ${b.pages.length}</div>`+
     sq('next','chevron-right',t('Вперёд','Next'),'',first+count>=b.pages.length)+
     (current().image?sq('area','scan',t('Выделить область','Select area'),'plain right'):btn('edit','square-pen',t('Править текст','Edit text'),'plain right'))
+  const quick=$('#controls .quick')
+  if(quick)quick.innerHTML=sq('quickEdit',current().image?'sticky-note':'type',current().image?t('Заметка','Note'):t('Править на странице','Edit on page'))+sq('upload','image-plus',t('Добавить картинку','Add image'))+sq('audio','headphones',t('Добавить аудио','Add audio'))
   $('#jump').onfocus=e=>e.target.select()
   $('#jump').onchange=e=>go(Number(e.target.value)-1)
   $('#jump').onkeydown=e=>{if(e.key==='Enter')e.target.blur()}
@@ -175,7 +177,7 @@ function thumb(p){
   return p.image?`<img src="${p.image}" alt="">`:`<span class="thumb">${icon('file-text')}</span>`
 }
 function panel(){
-  const tabs=[['book-open',t('Книга','Book')],['list-tree',t('Оглавление','Contents')],['files',t('Страницы','Pages')],['palette',t('Дизайн','Design')],['book-open-check',t('Перелистывание','Transitions')],['sticky-note',t('Заметки','Notes')],['image',t('Иллюстрации','Illustrations')],['download',t('Экспорт','Export')]]
+  const tabs=[['book-open',t('Книга','Book')],['list-tree',t('Оглавление','Contents')],['files',t('Страницы','Pages')],['palette',t('Дизайн','Design')],['book-open-check',t('Перелистывание','Transitions')],['sticky-note',t('Заметки','Notes')],['images',t('Медиа','Media')],['download',t('Экспорт','Export')]]
   $('#tabs').innerHTML=tabs.map(([i,l],n)=>btn('tab:'+n,i,l,n===tab?'on':'')).join('')
   const section=$('#panel'),scroll=section.scrollTop
   const p=current()
@@ -190,7 +192,7 @@ function panel(){
     out+=btn('chapter','plus',t('Добавить главу','Add chapter'),'wide tint')+btn('auto','list-start',t('Собрать по заголовкам','Build from headings'),'wide')
     b.toc.forEach((c,i)=>{
       const n=b.pages.findIndex(p=>p.id===c.target)
-      out+=`<div class="item ${n===index?'active':''}" style="padding-left:${10+Math.min(3,c.depth)*10}px"><button class="plain grow" style="white-space:normal;text-align:left;justify-content:start" data-action="go" data-value="${n}">${n<0?'⚠':n+1}. ${esc(c.title)} ${b.pages[n]?.hidden?icon('eye-off'):''}</button>${sq('upChapter:'+i,'chevron-up',t('Выше','Up'),'plain',!i)}${sq('downChapter:'+i,'chevron-down',t('Ниже','Down'),'plain',i===b.toc.length-1)}${sq('chapter:'+i,'pencil',editLabel())}</div>`
+      out+=`<div class="tocLine ${n===index?'active':''}"><button class="plain" data-action="go" data-value="${n}" style="padding-left:${Math.min(4,c.depth||0)*9+4}px"><span class="tocNum">${n<0?'⚠':n+1}</span><span>${esc(c.title)}</span>${b.pages[n]?.hidden?icon('eye-off'):''}</button>${sq('upChapter:'+i,'chevron-up',t('Выше','Up'),'plain',!i)}${sq('downChapter:'+i,'chevron-down',t('Ниже','Down'),'plain',i===b.toc.length-1)}${sq('chapter:'+i,'pencil',editLabel())}</div>`
     })
   }
   if(tab===2){
@@ -205,11 +207,12 @@ function panel(){
   if(tab===5||tab===6){
     out+=hint(t('Выделите фразу в книге или добавьте материал ко всей странице.','Select text or add material to the page.'))+
       btn(tab===5?'note':'art','plus',tab===5?t('Добавить заметку','Add note'):t('Создать иллюстрацию','Create illustration'),'wide tint')
+    if(tab===6)out+=btn('audio','headphones',t('Добавить аудио','Add audio'),'wide audioButton')+hint(t('MP3, WAV, M4A, OGG, AAC, FLAC, WebM','MP3, WAV, M4A, OGG, AAC, FLAC, WebM'))
     if(p.image)out+=btn('area','scan',t('Выделить область','Select area'),'wide')
     out+=check(t('Только текущая страница','Current page only'),'filter',filter)
     b.pages.forEach((pg,i)=>pg.notes.forEach((a,j)=>{
-      if((filter&&i!==index)||Boolean(a.src)!==(tab===6))return
-      out+=`<div class="item">${a.src?`<img src="${a.src}" alt="">`:''}<div class="grow"><small>${titlePage(i)} · ${a.public?t('Ученикам','Public'):t('Личная','Private')}</small><div class="truncate">${esc(a.text||a.alt||a.quote)}</div></div>${sq('go:'+i,'locate',goLabel())}${sq('annotation:'+i+':'+j,'pencil',editLabel())}</div>`
+      if((filter&&i!==index)||Boolean(a.src||a.audio)!==(tab===6))return
+      out+=`<div class="item">${a.audio?icon('headphones'):a.src?`<img src="${a.src}" alt="">`:''}<div class="grow"><small>${titlePage(i)} · ${a.public?t('Ученикам','Public'):t('Личная','Private')}</small><div class="truncate">${esc(a.text||a.alt||a.quote)}</div></div>${sq('go:'+i,'locate',goLabel())}${sq('annotation:'+i+':'+j,'pencil',editLabel())}</div>`
     }))
     if(tab===6)out+=`<hr><h3>${t('Галерея','Gallery')}</h3>`+btn('upload','image-plus',t('Загрузить изображение','Upload image'),'wide')+`<div class="gallery">${b.gallery.map((src,i)=>`<button class="item" data-action="use" data-value="${i}"><img src="${src}" alt="${i+1}"></button>`).join('')}</div>`
   }
@@ -331,6 +334,7 @@ async function loadFiles(files){
   finally{importing=false}
 }
 function selectText(){
+  if($('#inlineText'))return
   const sel=window.getSelection()
   const root=sel.anchorNode?.parentElement?.closest('.leaf')
   if(!root||!sel.rangeCount||sel.isCollapsed||!root.contains(sel.focusNode))return
@@ -348,6 +352,7 @@ function selectText(){
 function selectionMenu(x,y){
   const menu=$('#selection')
   menu.innerHTML=btn('quoteNote','sticky-note',t('Заметка','Note'),'tiny')+btn('quoteArt','image',t('Иллюстрация','Illustration'),'tiny')
+  menu.innerHTML+=sq('quoteAudio','headphones',t('Аудио','Audio'),'tiny')
   menu.hidden=false
   menu.style.left=Math.max(4,Math.min(x,innerWidth-272))+'px'
   menu.style.top=Math.max(5,y-56)+'px'
@@ -394,7 +399,7 @@ function note(a={}){
 function attach(a){
   const p=current()
   dialog(t('Размещение','Placement'),`<img src="${a.src}" style="max-height:110px;max-width:100%" alt="">`+field(t('Цитата','Quote'),'quote',a.quote)+field(t('Подпись','Caption'),'caption',a.text)+field(t('Альтернативный текст','Alternative text'),'alt',a.alt)+
-    select(t('Показ','Display'),'placement',[['inline',t('На странице','On page')],['popup',t('По маркеру','On click')]],a.popup?'popup':'inline')+
+    select(t('Показ','Display'),'placement',[['inline',t('На странице','On page')],['popup',t('По маркеру','On click')]],a.popup===false?'inline':'popup')+
     '<div class="row">'+[['x','X',10],['y','Y',10],['w',t('Ширина','Width'),40]].map(([k,label,v])=>field(label+' %',k,a[k]??v,'number','min="0" max="100"')).join('')+'</div>'+
     check(t('Показывать ученикам','Show to students'),'public',a.public??true)+(a.id?btn('deleteNote:'+a.id,'trash-2',delLabel(),'danger'):''),()=>{
       const val=k=>Math.min(100,Math.max(0,+$('#'+k).value))
@@ -402,6 +407,66 @@ function attach(a){
       const item={...a,id:a.id||uid(),quote:$('#quote').value,text:$('#caption').value,alt:$('#alt').value,w,x:Math.min(100-w,val('x')),y:Math.min(95,val('y')),popup:$('#placement').value==='popup',public:$('#public').checked}
       change(()=>{if(a.id)Object.assign(a,item);else p.notes.push(item);if(!b.gallery.includes(a.src))b.gallery.push(a.src)})
     },t('Прикрепить','Attach'))
+}
+function audioPanel(a){
+  const p=current()
+  dialog(t('Аудио','Audio')+' · '+titlePage(index),
+    `<audio controls preload="metadata" src="${a.audio}"></audio>`+
+    field(t('Название записи','Recording title'),'caption',a.text)+
+    field(t('Цитата (необязательно)','Quote (optional)'),'quote',a.quote)+
+    check(t('Показывать ученикам','Show to students'),'public',a.public??true)+
+    hint(t('На странице появится значок наушников. Запись войдёт в проект и в опубликованную книгу, если открыта ученикам.','A headphones icon opens this recording. Public recordings are included in the exported book.'))+
+    (a.id?btn('deleteNote:'+a.id,'trash-2',delLabel(),'danger'):''),()=>{
+      const record={...a,id:a.id||uid(),text:$('#caption').value.trim()||t('Аудио','Audio'),public:$('#public').checked,quote:$('#quote').value}
+      change(()=>{if(a.id)Object.assign(a,record);else p.notes.push(record)})
+    },a.id?saveLabel():t('Прикрепить','Attach'))
+}
+$('#stage').addEventListener('dblclick',e=>{
+  if(e.target.closest('.copy')&&!$('#inlineText')&&!e.target.closest('mark,a')){
+    $('#selection').hidden=true
+    quickEdit()
+  }
+})
+function quickEdit(){
+  const p=current(),leaf=$$('.spread .leaf').find(el=>el.dataset.page===p.id)
+  if(!leaf)return
+  if(p.image)return note()
+  aside.classList.remove('open')
+  const box=leaf.querySelector('.copy')
+  box.innerHTML=p.html
+  $('#stage').ontouchend=null
+  box.contentEditable='true'
+  box.id='inlineText'
+  box.focus()
+  box.onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'))}
+  box.ondrop=e=>e.preventDefault()
+  const tools=$('#controls')
+  tools.innerHTML=`<div class="row">${sq('inlineBold','bold',t('Жирный','Bold'))}${sq('inlineItalic','italic',t('Курсив','Italic'))}${btn('inlineFull','settings-2',t('Ещё','More'),'tiny')}</div><div class="row">${sq('inlineCancel','x',t('Отмена','Cancel'))}${btn('inlineSave','check',saveLabel(),'primary')}</div>`
+  tools.onmousedown=e=>e.preventDefault()
+  icons()
+  const cancel=()=>{tools.onmousedown=null;document.removeEventListener('keydown',key,true);document.removeEventListener('click',click,true);draw()}
+  const save=()=>{
+    const result=clean(box.innerHTML)
+    cancel()
+    if(result!==p.html)change(()=>p.html=result)
+  }
+  function key(e){
+    if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();cancel()}
+    else if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();save()}
+    else if(!box.contains(e.target))e.stopImmediatePropagation()
+  }
+  function click(e){
+    if(box.contains(e.target)){if(e.target.closest('a'))e.preventDefault();return}
+    const action=e.target.closest('button')?.dataset.action
+    e.preventDefault();e.stopImmediatePropagation()
+    if(action==='inlineCancel')cancel()
+    else if(action==='inlineBold'||action==='inlineItalic')document.execCommand(action==='inlineBold'?'bold':'italic')
+    else if(action==='inlineFull'){save();editText(p)}
+    else if(action==='inlineSave')save()
+    else toast(t('Сохраните текст или нажмите ×','Save your changes or click ×'))
+  }
+  document.addEventListener('keydown',key,true)
+  document.addEventListener('click',click,true)
 }
 function art(a={}){
   if(a.src)return attach(a)
@@ -452,38 +517,53 @@ function publish(kind){
     icons();modal.showModal()
     return
   }
-  dialog(genLabel(),hint(t('Скачайте HTML и разместите на HTTPS-хостинге, который разрешает iframe. Вставьте адрес книги и скопируйте код в Genially. Проверьте опубликованный слайд.','Download the HTML and host it on HTTPS with iframe support. Paste the URL and copy the code to Genially. Check the published slide.'))+
-    btn('compress','package',t('Сжать код для Genially','Optimize for Genially'),'wide tint')+
-    '<div id="sizeInfo"></div>'+field(t('Адрес книги','Book URL'),'url','','url','placeholder="https://…"')+
-    '<div class="row">'+field(t('Ширина','Width'),'width','100%')+field(t('Высота','Height'),'height','600')+'</div>'+
-    '<textarea id="code" readonly></textarea>'+btn('copy','copy',t('Скопировать код','Copy code'),'wide primary',true)+
-    `<a id="link" hidden target="_blank" rel="noopener noreferrer">${t('Открыть книгу','Open book')}</a>`)
-  for(const id of ['url','width','height'])$('#'+id).oninput=()=>{
+  const instant=portableLink(data)
+  const file='book-'+data.pages[0].id.slice(0,8)+'.html'
+  const hosted='https://galmizmaria-beep.github.io/book/'+file
+  const kb=s=>(new Blob([s]).size/1024).toFixed(1)+' KB'
+  dialog(genLabel(),`<div class="genLead">${icon(instant?'circle-check':'file-up')}<div><h3>${instant?t('Код книги готов','Code ready'):t('Сначала разместите HTML','Host the HTML first')}</h3>${hint(instant?t('Скопируйте код и вставьте как внешнее содержимое. После правок скопируйте код заново.','Copy the code into external content. Copy it again after editing.'):t('Для короткой ссылки книга слишком большая. Скачайте HTML и разместите на HTTPS-хостинге. Код ниже рассчитан на размещение в вашем репозитории. Для другого сайта замените адрес.','This book needs hosting. Download the HTML, upload it to an HTTPS host, then use the suggested GitHub Pages address or replace it.'))}</div></div>`+
+    `<div class="row">${field(t('Ширина','Width'),'width','100%')}${field(t('Высота','Height'),'height','650')}</div>`+
+    field(t('Ссылка на книгу','Book link'),'url',instant||hosted,'url','placeholder="https://…"')+
+    `<label>${t('Код для Genially','Code for Genially')}<textarea id="code" readonly spellcheck="false"></textarea></label><div id="codeInfo" role="status"></div>`+
+    btn('copy','copy',t('Скопировать код','Copy code'),'wide primary')+
+    `<a id="link" hidden target="_blank" rel="noopener noreferrer">${t('Открыть книгу в браузере ↗','Open book in browser ↗')}</a>`+
+    `<details ${instant?'':'open'}><summary>${t('Файл для хостинга и короткий код','Hosted file and short embed code')}</summary>`+
+    hint(t('Если Genially обрезает длинный код, скачайте HTML ниже. Для своего сайта укажите прямой адрес файла. Для GitHub Pages загрузите файл в корень репозитория book и нажмите «Подставить адрес». Все материалы книги будут публичными.','If Genially trims the code, download the HTML and use a hosted URL. For GitHub Pages upload it to the root of book and choose “Use address”. The book will be public.'))+
+    btn('compress','download',t('Скачать сжатый HTML','Download optimized HTML'),'wide tint')+
+    `<div id="sizeInfo">${esc(file)} · ${kb(html)}</div><a href="https://github.com/galmizmaria-beep/book/upload/main" target="_blank" rel="noopener noreferrer">${t('Загрузить файл на GitHub ↗','Upload on GitHub ↗')}</a>`+
+    btn('hosted','link',t('Подставить адрес GitHub Pages','Use GitHub Pages address'),'wide')+
+    (instant?btn('instant','rotate-ccw',t('Вернуть встроенную книгу','Restore embedded book'),'wide'):'')+'</details>')
+  const update=()=>{
     $('#code').value=''
     $('#link').hidden=true
     const copy=modal.querySelector('[data-action=copy]')
     copy.disabled=true
     try{
-      const url=new URL($('#url').value)
-      if(url.protocol!=='https:'||url.username||url.password)return
-      const w=$('#width').value,h=$('#height').value
-      if(![w,h].every(s=>/^[1-9]\d{0,3}%?$/.test(s)))return
-      $('#link').hidden=false;$('#link').href=url.href
-      $('#code').value=`<iframe src="${esc(url.href)}" title="${esc(b.title)}" width="${w}" height="${h}" style="border:0" allowfullscreen></iframe>`
+      const url=$('#url').value.trim()
+      $('#code').value=frameCode(url,b.title,$('#width').value,$('#height').value)
+      $('#link').hidden=false;$('#link').href=url
+      $('#codeInfo').textContent=url===hosted?t('Ссылка заработает после публикации файла.','The link will work after uploading the file.'):''
       copy.disabled=false
-    }catch{}
+    }catch{
+      $('#codeInfo').textContent=t('Нужны адрес https:// и размеры блока, например 100% и 650.','Enter an HTTPS URL and dimensions, e.g. 100% and 650.')
+    }
   }
+  for(const id of ['url','width','height'])$('#'+id).oninput=update
+  modal.querySelector('[data-action=hosted]').onclick=()=>{$('#url').value=hosted;update()}
+  if(instant)modal.querySelector('[data-action=instant]').onclick=()=>{$('#url').value=instant;update()}
+  update()
   modal.querySelector('[data-action=compress]').onclick=async e=>{
     const button=e.currentTarget
     button.disabled=true
     try{
       const mini=await optimized(data)
-      const kb=s=>(new Blob([s]).size/1024).toFixed(1)+' KB'
       if(!button.isConnected)return
-      $('#sizeInfo').textContent=kb(html)+' → '+kb(mini)
-      download(mini,b.title+'.html','text/html')
-    }catch{toast(t('Не удалось сжать книгу','Optimization failed'))}
-    finally{button.disabled=false}
+      $('#sizeInfo').textContent=file+' · '+kb(html)+' → '+kb(mini)
+      download(mini,file,'text/html')
+    }catch{
+      $('#sizeInfo').textContent=t('Сохраняю файл без сжатия','Saving original file')
+      download(html,file,'text/html')
+    }finally{button.disabled=false}
   }
 }
 function swap(array,from,to){
@@ -509,7 +589,10 @@ function dispatch(action,value){
     case 'copy':{
       const code=$('#code')
       code.select()
-      return navigator.clipboard?.writeText(code.value).then(()=>toast(t('Скопировано','Copied'))).catch(()=>document.execCommand('copy'))??document.execCommand('copy')
+      const result=ok=>$('#codeInfo').textContent=ok?t('Код скопирован','Code copied'):t('Код выделен. Нажмите ⌘C или Ctrl+C.','Code selected. Press Cmd+C or Ctrl+C.')
+      const fallback=()=>{try{result(document.execCommand('copy'))}catch{result(false)}}
+      if(!navigator.clipboard?.writeText)return fallback()
+      return navigator.clipboard.writeText(code.value).then(()=>result(true)).catch(fallback)
     }
     case 'ru':case 'en':
       en=action==='en'
@@ -580,6 +663,10 @@ function dispatch(action,value){
     case 'reset':return applyStyle({},true)
     case 'area':return area()
     case 'note':return note()
+    case 'quickEdit':return quickEdit()
+    case 'audio':case 'quoteAudio':
+      $('#audioFile').anchor=action==='quoteAudio'?anchor:{}
+      return $('#audioFile').click()
     case 'art':return art()
     case 'quoteNote':return note(anchor)
     case 'quoteArt':return art(anchor)
@@ -587,7 +674,7 @@ function dispatch(action,value){
       const [i,j]=value.split(':').map(Number)
       go(i)
       const a=current().notes[j]
-      return a.src?attach(a):note(a)
+      return a.audio?audioPanel(a):a.src?attach(a):note(a)
     }
     case 'deleteNote':modal.close();return change(()=>p.notes=p.notes.filter(a=>a.id!==value))
     case 'upload':case 'uploadArt':
@@ -630,6 +717,14 @@ document.addEventListener('change',async e=>{
     try{
       if(k==='import')return await loadFiles(files)
       if(k==='load')return replaceProject(unpack(new Uint8Array(await files[0].arrayBuffer())))
+      if(k==='audioFile'){
+        const f=files[0],ext=f.name.split('.').pop().toLowerCase()
+        const mime=({mp3:'mpeg',m4a:'mp4',mp4:'mp4',wav:'wav',ogg:'ogg',oga:'ogg',webm:'webm',aac:'aac',flac:'flac'})[ext]
+        if(!mime)throw Error(t('Нужен аудиофайл','Select an audio file'))
+        const audio='data:audio/'+mime+';base64,'+(await readURL(f)).split(',')[1]
+        if(!audioOK(audio))throw Error(t('Не удалось прочитать аудио','Invalid audio file'))
+        return audioPanel({...el.anchor,audio,text:f.name.replace(/\.[^.]+$/,'')})
+      }
       if(k==='picture'){
         const src=await readURL(files[0])
         if(!imageOK(src))throw Error()
@@ -639,7 +734,7 @@ document.addEventListener('change',async e=>{
   }
 })
 document.addEventListener('keydown',e=>{
-  if(modal.open||e.target.matches('input,textarea,select,[contenteditable]'))return
+  if(modal.open||$('#inlineText')||e.target.matches('input,textarea,select,[contenteditable]'))return
   if(e.key==='Escape'){
     aside.classList.remove('open');$('#preview').classList.remove('expanded');draw()
   }
@@ -652,6 +747,7 @@ document.addEventListener('keydown',e=>{
 $('#stage').addEventListener('pointerup',()=>setTimeout(selectText,20))
 $('#stage').addEventListener('pointerdown',e=>{
   $('#selection').hidden=true
+  if($('#inlineText'))return
   const leaf=e.target.closest('.leaf')
   if(!leaf)return
   const target=b.pages.findIndex(p=>p.id===leaf.dataset.page)
@@ -669,5 +765,5 @@ document.addEventListener('drop',e=>{
   if(!modal.open)loadFiles([...e.dataTransfer.files])
 })
 window.addEventListener('pagehide',()=>{if(undo.length&&db)autosave()})
-new ResizeObserver(()=>view?.render()).observe($('#stage'))
+new ResizeObserver(()=>{if(!$('#inlineText'))view?.render()}).observe($('#stage'))
 start()

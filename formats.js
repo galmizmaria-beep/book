@@ -5,6 +5,7 @@ const page=(title,html='')=>({id:uid(),title,html,style:{},notes:[]})
 function project(title,pages){
   return {version:1,title,pages,toc:[],gallery:[],spread:true,cover:false,design:{...base},lang:'ru'}
 }
+const audioOK=src=>typeof src==='string'&&/^data:audio\/(mpeg|mp4|wav|ogg|webm|aac|flac);base64,[a-z0-9+/]+=*$/i.test(src)
 const imageOK=src=>typeof src==='string'&&/^data:image\/(jpeg|jpg|webp|png|gif);base64,[a-z0-9+/]+=*$/i.test(src)
 const readURL=file=>new Promise((resolve,reject)=>{
   const r=new FileReader()
@@ -47,6 +48,8 @@ function demo(){
   ]
   chapters.forEach(([title,...lines],i)=>pages.push(page(title,`<div class="chapter">Глава ${i+1}</div><h1 class="story">${title}</h1>`+lines.map((l,j)=>`<p${j?'':' class="initial"'}>${l}</p>`).join(''))))
   pages[1].notes=[{id:uid(),quote:'маленький лисёнок',text:'Каким ты представляешь лисёнка? Найди в тексте подсказки.',public:true}]
+  pages[2].notes.push({id:uid(),audio:bellData,text:'Мелодия лесного колокольчика',public:true})
+  pages[3].notes.push({id:uid(),src:foxData,text:'Какие детали пейзажа ты заметил?',alt:'Лисёнок на солнечной тропинке',popup:true,public:true})
   const b=project('Тайна лесной тропы',pages)
   b.toc=pages.slice(1).map(p=>({title:p.title,target:p.id,depth:0}))
   return b
@@ -67,6 +70,7 @@ function validate(b){
     for(const a of p.notes){
       check(typeof a.id==='string'&&/^[\w-]+$/.test(a.id)&&(!a.src||imageOK(a.src)))
       check(typeof a.text==='string'&&(!a.quote||typeof a.quote==='string'))
+      if(a.audio)check(audioOK(a.audio)&&!a.src)
       a.public=a.public===true
     }
   }
@@ -77,7 +81,7 @@ function validate(b){
 function pack(b){
   const files={},refs=new Map()
   const json=JSON.stringify(b,(key,val)=>{
-    if(!imageOK(val))return val
+    if(!imageOK(val)&&!audioOK(val))return val
     if(!refs.has(val)){
       const path='media/'+refs.size+'.'+val.split(';')[0].split('/')[1]
       refs.set(val,path)
@@ -100,10 +104,11 @@ function unpack(bytes){
   const files=unzip(bytes)
   if(!files['project.json'])throw Error(t('Файл проекта не найден','Missing project file'))
   return validate(JSON.parse(fflate.strFromU8(files['project.json']),(k,v)=>{
-    if(v?.media&&/^media\/\d+\.(jpeg|jpg|webp|png|gif)$/.test(v.media)){
+    if(v?.media&&/^media\/\d+\.(jpeg|jpg|webp|png|gif|mpeg|mp4|wav|ogg|webm|aac|flac)$/.test(v.media)){
       const bin=files[v.media]
       if(!bin)throw Error(t('Нет изображения','Missing image'))
-      return 'data:image/'+v.media.split('.')[1]+';base64,'+btoa(fflate.strFromU8(bin,true))
+      const ext=v.media.split('.')[1]
+      return 'data:'+(/^(mpeg|mp4|wav|ogg|webm|aac|flac)$/.test(ext)?'audio/':'image/')+ext+';base64,'+btoa(fflate.strFromU8(bin,true))
     }
     return v
   }))
@@ -117,7 +122,8 @@ function published(b){
 }
 function exportHTML(data,compact=false){
   if(!data.pages.length)throw Error(t('Нет видимых страниц','No visible pages'))
-  const json=JSON.stringify(data,null,compact?0:2).replaceAll('<','\\u003c')
+  const landscape=data.pages.some(p=>!(p.style.background??data.design.background))?meadowData:''
+  const json=JSON.stringify({...data,landscape},null,compact?0:2).replaceAll('<','\\u003c')
   return '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(data.title)+'</title><body><script>('+ (compact?readerMin:reader.toString())+')('+json+')</script></body>'
 }
 function download(data,name,type){
@@ -286,4 +292,37 @@ async function importFiles(files){
   }
   if(!pages.length)throw Error(t('Нет доступных страниц','No readable pages'))
   return {pages,toc,resources}
+}
+
+// The URL stores public data only. Standard artwork and sample audio already live with the hosted reader.
+const readerURL='https://galmizmaria-beep.github.io/book/player.html'
+function portableLink(data){
+  const media=[foxData,bellData]
+  const json=JSON.stringify(data,(k,v)=>{
+    if(k!=='src'&&k!=='image'&&k!=='audio')return v
+    const slot=media.indexOf(v)
+    return slot<0?v:{asset:slot}
+  })
+  if(json.length>256000)return ''
+  const buffer=fflate.deflateSync(fflate.strToU8(json),{level:6})
+  if(buffer.length>10500)return ''
+  return readerURL+'#v1.'+btoa(fflate.strFromU8(buffer,true)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+}
+function decodeLink(hash){
+  if(!/^#v1\.[a-zA-Z0-9_-]{1,14000}$/.test(hash))throw Error('link')
+  const bytes=fflate.strToU8(atob(hash.slice(4).replaceAll('-','+').replaceAll('_','/')),true)
+  const json=fflate.strFromU8(fflate.inflateSync(bytes,{out:new Uint8Array(1024*1024)}))
+  const data=JSON.parse(json,(k,v)=>{
+    if(v&&typeof v==='object'&&Object.hasOwn(v,'asset')&&['src','image','audio'].includes(k))return [foxData,bellData][v.asset]
+    return v
+  })
+  const safe=validate({...data,version:1,gallery:[]})
+  const publishedBook=published(safe)
+  if(!publishedBook.pages.length)throw Error('pages')
+  return {...publishedBook,landscape:meadowData}
+}
+function frameCode(url,title,w,h){
+  const src=new URL(url)
+  if(src.protocol!=='https:'||src.username||src.password||![w,h].every(s=>/^[1-9]\d{0,3}%?$/.test(s)))throw Error('iframe')
+  return `<iframe src="${esc(src.href)}" title="${esc(title)}" width="${w}" height="${h}" style="border:0" allow="fullscreen; autoplay" allowfullscreen></iframe>`
 }

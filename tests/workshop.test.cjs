@@ -18,7 +18,7 @@ setup(w)
 Object.defineProperties(w.document.querySelector("#stage"),{clientWidth:{value:950},clientHeight:{value:580}})
 const scripts=['vendor/fflate.js','vendor/lucide.min.js','demo.js','reader.js','formats.js','editor.js']
 for(const s of scripts){
-  const script=new w.Function(file(s)+(s==='demo.js'?';window.foxData=foxData;window.readerMin=readerMin':''))
+  const script=new w.Function(file(s))
   if(s.startsWith('vendor'))w.eval(file(s))
   else if(s==='demo.js')script()
 }
@@ -69,13 +69,13 @@ test('project ZIP round trip with media and private material',()=>{
 })
 test('student reader runs offline in both builds without editor-only data',()=>{
   const book=evaluate('demo()')
-  book.pages[0].hidden=true
+  book.pages[0].image='data:image/png;base64,SElEREVO';book.pages[0].hidden=true
   book.pages[0].title='Hidden 001'
   book.pages[1].notes.push({id:'123',text:'Private 002',public:false})
   book.title='</script><img src=x onerror=alert()>'
   for(const compact of [false,true]){
     const html=evaluate('(b,c)=>exportHTML(published(b),c)')(book,compact)
-    assert.ok(!html.includes('Hidden 001')&&!html.includes('Private 002')&&!html.includes('data:image/'))
+    assert.ok(!html.includes('Hidden 001')&&!html.includes('Private 002')&&!html.includes('SElEREVO'))
     const out=new JSDOM(html,{runScripts:'dangerously',beforeParse:setup})
     const doc=out.window.document
     assert.equal(doc.title,book.title)
@@ -179,4 +179,130 @@ test('PDF preview, outline, full render and text layer',async()=>{
   assert.ok(p.image.length>thumb.length)
   assert.equal(p.runs[0].str,'Fox')
   await result.destroy()
+})
+test('inline author editing saves or cancels and can be undone',()=>{
+  evaluate('replaceProject(demo());go(1)')
+  click('quickEdit')
+  $('#inlineText').innerHTML='<p>Редактирование на листе</p>'
+  click('inlineSave')
+  assert.equal($('.copy').textContent,'Редактирование на листе')
+  click('quickEdit')
+  $('#inlineText').textContent='Отменить'
+  click('inlineCancel')
+  assert.equal($('.copy').textContent,'Редактирование на листе')
+  click('undo')
+  assert.ok($('.copy h1'))
+})
+test('new Genially code opens public snapshot, without providing a URL',()=>{
+  evaluate("current().notes.push({id:'priv',text:'private caption',public:false,audio:bellData});current().style.ink='#184082'")
+  click('gen')
+  const code=$('#code').value
+  assert.ok(code.startsWith('<iframe src="https://galmizmaria-beep.github.io/book/player.html#v1.'))
+  assert.ok(!$('#modal [data-action=copy]').disabled)
+  const hash=new URL($('#url').value).hash
+  const p=evaluate('decodeLink')(hash)
+  assert.equal(p.pages[1].style.ink,'#184082')
+  assert.ok(p.landscape.startsWith('data:image/jpeg;base64,'))
+  assert.equal(p.pages[1].notes.length,1)
+  assert.ok(p.pages[2].notes[0].audio.startsWith('data:audio/wav;'))
+  assert.equal(p.pages[3].notes[0].src,p.pages[0].image)
+  const readerDOM=new JSDOM(file('player.html'),{url:$('#url').value,runScripts:'dangerously',beforeParse:setup})
+  const d=readerDOM.window.document
+  for(const name of ['vendor/fflate.js','demo.js','formats.js','reader.js','player.js']){
+    const tag=d.createElement('script')
+    tag.textContent=file(name);d.body.append(tag)
+  }
+  assert.ok(d.querySelector('#stage').style.backgroundImage.includes('data:image/jpeg'))
+  d.querySelector('#forward').click()
+  assert.equal(d.querySelector('.leaf').style.getPropertyValue('--ink'),'#184082')
+  readerDOM.window.close()
+  click('close')
+})
+test('audio archives retain original bytes, public filter excludes private audio',()=>{
+  const proj=evaluate('demo()')
+  proj.pages[3].notes.push({id:'secret',audio:'data:audio/mpeg;base64,Zm9vYmFy',public:false,text:'private'})
+  const result=evaluate('(b)=>unpack(pack(b))')(proj)
+  assert.equal(result.pages[2].notes[0].audio,proj.pages[2].notes[0].audio)
+  assert.equal(result.pages[3].notes[1].audio,proj.pages[3].notes[1].audio)
+  assert.ok(!evaluate('(b)=>exportHTML(published(b))')(result).includes('data:audio/mpeg;base64,Zm9vYmFy'))
+})
+function student(){
+  const data=evaluate('published(demo())')
+  data.design.background='#abcdab'
+  data.pages[1].style={paper:'#ece2d3',size:24,accent:'#4a357a',effect:'flip',duration:730}
+  const out=new JSDOM(evaluate('exportHTML')(data,true),{url:'https://example.org/read',runScripts:'dangerously',beforeParse(win){
+    setup(win)
+    win.HTMLMediaElement.prototype.play=()=>Promise.resolve()
+  }})
+  return out
+}
+test('media, contents, style overrides and learner text on a separate copy',()=>{
+  const out=student(),d=out.window.document,q=s=>d.querySelector(s)
+  assert.equal(q('#stage').style.backgroundImage,'none')
+  q('#contents').click()
+  assert.equal(d.querySelectorAll('.chapterRow').length,7)
+  q('.chapterRow').click()
+  assert.equal(q('.leaf').style.getPropertyValue('--paper'),'#ece2d3')
+  assert.equal(q('.copy').style.getPropertyValue('--text-size'),'6cqw')
+  assert.equal(d.documentElement.style.getPropertyValue('--accent'),'#4a357a')
+  q('#editMode').click()
+  q('.copy').innerHTML='<p>Ученик</p>';q('.copy').oninput()
+  q('#editMode').click()
+  q('#forward').click()
+  q('[data-kind=audio]').click()
+  assert.ok(q('audio').controls&&q('audio').src.startsWith('data:audio/wav;'))
+  q('#close').click()
+  q('#forward').click()
+  q('[data-kind=photo]').click()
+  assert.ok(q('dialog img').src.startsWith('data:image/jpeg'))
+  q('#close').click()
+  q('#back').click();q('#back').click()
+  assert.equal(q('.copy').textContent,'Ученик')
+  assert.ok(evaluate('demo().pages[1].html').includes('Лесная тропа'))
+  out.window.close()
+})
+test('drawing, erase, undo and both pages of notebook',()=>{
+  const out=student(),d=out.window.document,q=s=>d.querySelector(s)
+  q('#pencil').click()
+  const draw=svg=>{
+    svg.getBoundingClientRect=()=>({left:0,top:0,width:400,height:600})
+    const e={pointerId:1,button:0,clientX:25,clientY:45,preventDefault(){},stopPropagation(){}}
+    svg.onpointerdown(e)
+    svg.onpointermove({...e,clientX:37,clientY:50})
+    svg.onpointerup()
+  }
+  draw(q('.drawing'))
+  assert.ok(q('polyline'))
+  q('#forward').click();assert.ok(!q('polyline'))
+  q('#back').click();assert.ok(q('polyline'))
+  q('#pageErase').click();draw(q('.drawing'));assert.ok(!q('polyline'))
+  q('#pageUndo').click();assert.ok(q('polyline'))
+  q('#notebook').click()
+  q('textarea').value='строки';q('textarea').oninput()
+  q('#squared').click();assert.equal(q('textarea').value,'')
+  q('textarea').value='клетки';q('textarea').oninput()
+  q('#ruled').click();assert.equal(q('textarea').value,'строки')
+  q('#squared').click();assert.equal(q('textarea').value,'клетки')
+  q('#sketch').click();q('#padBar [data-ink]').click();draw(q('dialog .drawing'))
+  assert.ok(q('dialog polyline'))
+  out.window.close()
+})
+test('a single turning sheet with two faces, correct spine and reverse direction',()=>{
+  const stage=$('#stage')
+  const calls=[]
+  w.HTMLElement.prototype.animate=function(frames,timing){calls.push([frames,timing]);return {}}
+  evaluate('replaceProject(demo())')
+  click('next')
+  assert.equal(stage.querySelectorAll('.sheet').length,1)
+  assert.equal($('.sheet').style.transformOrigin,'left center')
+  assert.ok($('.recto').textContent.includes('Лесная тропа'))
+  assert.ok($('.verso').textContent.includes('На развилке'))
+  assert.equal(calls[0][0][2].transform,'rotateY(-180deg)')
+  click('back')
+  assert.equal($('.sheet').style.transformOrigin,'right center')
+  assert.equal(calls[2][0][2].transform,'rotateY(180deg)')
+  w.matchMedia=()=>({matches:true})
+  click('next');assert.ok(!$('.sheet'))
+  w.matchMedia=()=>({matches:false})
+  delete w.HTMLElement.prototype.animate
 })

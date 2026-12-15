@@ -153,3 +153,43 @@ dialog.student>button{position:absolute;top:8px;right:9px;z-index:3}
 @media(min-width:851px) and (max-width:975px){
  #pager .right span{display:none}
 }
+
+/* Editing tools, media and chapter navigation */
+#controls{container-type:inline-size}
+.quick{border:1px solid #e1e6d9;border-radius:13px;padding:3px;gap:4px}
+.quick button{min-height:32px;width:34px;border-radius:9px}
+.quick [data-action=quickEdit]{background:#e2edff;color:#295b93}
+.quick [data-action=upload]{background:#d8f3ec;color:#10766c}
+.quick [data-action=audio],.audioButton{background:#eee5ff;color:#64438d;border-color:#e4d7fa}
+.quick button:hover{box-shadow:0 2px 6px #16371e22}
+#inlineText{outline:3px dashed #4586bb;outline-offset:-6px;cursor:text;z-index:5}
+#controls:has([data-action=inlineSave]){background:#f0f7ff}
+.tocLine{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,28px);align-items:center;margin:4px 0;padding:5px;border-bottom:1px solid #dfebdc}
+.tocLine.active{background:#e4f2dc;border-radius:11px}
+.tocLine>button:first-child{text-align:left;justify-content:start;white-space:normal;overflow-wrap:anywhere;padding-right:2px;line-height:1.25}
+.tocLine button.sq{width:28px;min-height:30px}
+.tocLine button.sq svg{width:16px}
+.tocNum{flex:0 0 30px;background:#ffeac6;color:#805120;font-weight:840;text-align:center;padding:6px 1px;border-radius:9px}
+.tocLine:nth-child(3n+1) .tocNum{background:#e3edff;color:#39568d}
+.tocLine:nth-child(3n) .tocNum{background:#ece0fa;color:#673992}
+#modal audio{width:100%;margin-top:16px}
+#modal.student{display:none}
+#modal.student[open]{display:flex;flex-direction:column;background:#eef5e5;padding-top:40px}
+#modal.student>button{top:2px;right:5px;min-height:34px}
+#modal.student:before{content:'Режим ученика';position:absolute;top:10px;left:15px;font-weight:850}
+html[lang=en] #modal.student:before{content:'Student view'}
+#modal.student iframe{min-height:0;flex:1}
+.genLead{display:flex;align-items:flex-start;gap:12px;padding:15px;margin-top:12px;background:#edf5e6;border-radius:14px}
+.genLead svg{width:24px;height:24px;color:var(--green)}
+.genLead p{margin:4px 0 0}
+#code{background:#f7f8f2;font:13px/1.5 monospace;min-height:86px}
+#codeInfo,#sizeInfo{font-size:13px;font-weight:700;color:#68512c}
+#modal details{margin:16px 0 0;border-top:1px solid var(--line);padding-top:12px}
+#modal summary{cursor:pointer;font-weight:800}
+#modal a:not([hidden]){display:inline-block;margin-top:13px;color:#246246}
+#sizeInfo{margin:8px 0}
+#selection{max-width:96vw;white-space:normal}
+#pager [data-action=next]:not(:disabled){color:var(--contrast,white)}
+@container (max-width:625px){.view span{display:none}#controls .row{gap:4px}}
+@container (max-width:450px){.segments button.sq,.quick button.sq{width:29px;padding:0}.segments button{padding:0 5px}.quick{border:0;gap:1px;padding:0}.sep{display:none}}
+@container (max-width:360px){[data-action=device][data-value=tablet]{display:none}.segments button.sq,.quick button.sq{width:28px}.view svg{width:14px}}

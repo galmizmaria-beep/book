@@ -15,7 +15,7 @@ KEY = os.getenv("OPENAI_API_KEY")
 TOKEN = os.getenv("BOOK_PASSWORD")
 LOCK = threading.Lock()
 REQUESTS = []
-PUBLIC = {"index.html", "editor.css", "editor.js", "formats.js", "reader.js", "demo.js"}
+PUBLIC = {"index.html", "player.html", "player.js", "editor.css", "editor.js", "formats.js", "reader.js", "demo.js"}
 
 
 class Workshop(SimpleHTTPRequestHandler):
