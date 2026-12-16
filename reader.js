@@ -290,7 +290,6 @@ function reader(book, host) {
     nav input{background:#fffefa;border:1px solid #e4dac7;width:52px;padding:6px 4px;border-radius:10px;text-align:center}
     #progress{width:clamp(50px,16vw,270px);background:#e2e8d7;height:9px;border-radius:10px;overflow:hidden}
     #progress div{height:100%;border-radius:inherit;background:var(--accent);transition:width .25s}
-    footer{text-align:center;color:#647767;font-size:10px;padding:3px 6px 7px}
     #saveHint{font-size:12px;text-align:center;color:#8f4e1b}
     audio{width:100%;display:block;margin:10px auto}
     .chapterRow{display:grid;grid-template-columns:26px minmax(0,auto) minmax(8px,1fr) 36px;gap:10px;align-items:center;text-align:left;width:100%;padding:11px 8px 11px calc(9px + 14px * var(--level));border:0;box-shadow:none;background:transparent}
@@ -312,7 +311,7 @@ function reader(book, host) {
     @media(max-width:800px){#tools span{display:none}#tools #notebook span{display:inline}.padOptions button{font-size:13px;padding:6px}}
     @media(max-width:540px){#contents span{display:none}#stage{background-size:cover}.chapterName{font-size:16px}.padOptions{gap:5px}.padOptions button{min-height:35px}.padOptions svg{width:15px}}
     @media(max-width:370px){#tools #notebook span{display:none}}
-    @media(max-height:430px){footer{display:none}button{min-height:32px}#stage .spread{box-shadow:0 4px 6px #0005}}
+    @media(max-height:430px){button{min-height:32px}#stage .spread{box-shadow:0 4px 6px #0005}}
     #desk{display:flex;flex:1;min-height:0;min-width:0;overflow:hidden}
     #reading{display:flex;flex-direction:column;min-width:0;min-height:0;flex:1}
     #stage{min-width:0;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
@@ -338,7 +337,7 @@ function reader(book, host) {
     #sidePanel.pad .padPaper{flex:1;min-height:165px;height:auto;margin:0}
     #sidePanel.pad .padOptions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:2px}
     #sidePanel .padOptions button{font-size:14px;min-height:35px;padding:5px;line-height:1.1}
-    .readerFoot{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 18px;padding:10px 14px 4px;background:#fffcf3;border-top:1px solid #e2e8d7}
+    .readerFoot{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 18px;padding:10px 14px;background:#fffcf3;border-top:1px solid #e2e8d7}
     .readerFoot nav{padding:0}
     .readerFoot b{font:bold clamp(16px,1.4vw,22px) Georgia,serif;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
     #tools{gap:8px}
@@ -355,12 +354,11 @@ function reader(book, host) {
       #sidePanel.pad .padOptions button{font-size:11px;padding-inline:1px;gap:2px}
       #sidePanel.pad .padOptions svg{width:13px}
       #sideBody img{max-height:30dvh}
-      .readerFoot{padding:6px 4px 3px;gap:6px}
+      .readerFoot{padding:6px 4px;gap:6px}
       .readerFoot nav,#tools{gap:5px}
       .readerFoot button{min-width:32px;min-height:34px;padding:5px!important;border-radius:11px}
       #tools #notebook span,#progress{display:none}
       nav input{width:36px;font-size:13px}
-      footer{font-size:9px}
     }
     @media(max-height:460px){.readerFoot{padding-block:5px}.sideHead{padding-block:5px}}
     `
@@ -378,7 +376,7 @@ function reader(book, host) {
         <nav>${tool('back','back',t('Назад','Back'),true)}<input id="jump" inputmode="numeric" aria-label="${t('Страница','Page')}"> / ${pages.length}<div id="progress"><div></div></div>${tool('forward','forward',t('Далее','Next'),true)}</nav>
         <div id="tools">${tool('contents','contents',tocTitle)}${tool('pencil','pencil',pencil)}${tool('editMode','text',edit)}${tool('notebook','pad',notebook)}</div>
       </div>
-      <div id="saveHint" role="status"></div><footer>Все права защищены и принадлежат Гальмиз Марии Александровне.</footer>`)
+      <div id="saveHint" role="status"></div>`)
     $('.readerFoot b').textContent=book.title
     $('#close').onclick=closePanel
     $('#contents').onclick=()=>togglePanel('contents',contents)

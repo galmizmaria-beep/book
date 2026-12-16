@@ -31,6 +31,7 @@ const click=(action,val='')=>{
   el.click()
 }
 test('demo and all editor panels',()=>{
+  assert.equal($('footer'),null)
   assert.equal(w.document.querySelectorAll('.leaf').length,2)
   assert.equal($('mark').textContent,'маленький лисёнок')
   for(let n=0;n<8;n++){
@@ -78,6 +79,8 @@ test('student reader runs offline in both builds without editor-only data',()=>{
     assert.ok(!html.includes('Hidden 001')&&!html.includes('Private 002')&&!html.includes('SElEREVO'))
     const out=new JSDOM(html,{runScripts:'dangerously',beforeParse:setup})
     const doc=out.window.document
+    assert.equal(doc.querySelector('footer'),null)
+    assert.ok(doc.querySelector('.readerFoot nav'))
     assert.equal(doc.title,book.title)
     assert.equal(doc.querySelector('mark').textContent,'маленький лисёнок')
     doc.querySelector('.marker').click()
@@ -248,6 +251,7 @@ test('new Genially code opens public snapshot, without providing a URL',async()=
     const tag=d.createElement('script')
     tag.textContent=file(name);d.body.append(tag)
   }
+  assert.equal(d.querySelector('footer'),null)
   assert.ok(d.querySelector('#stage').style.backgroundImage.includes('data:image/jpeg'))
   d.querySelector('#forward').click()
   assert.equal(d.querySelector('.leaf').style.getPropertyValue('--ink'),'#184082')
@@ -578,6 +582,7 @@ test('PDF pages are resized for the embed, with text, public notes and original 
       tag.textContent=file(script.getAttribute('src').split('?')[0])
       doc.body.append(tag)
     }
+    assert.equal(doc.querySelector('footer'),null)
     assert.equal(doc.querySelector('.pageImage').src,p.image)
     assert.equal(doc.querySelector('.pdfText span').textContent,runs[0].str)
     player.window.close()
