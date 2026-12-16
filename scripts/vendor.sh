@@ -12,6 +12,9 @@ fetch_package(){
 }
 fetch_package fflate 0.8.2
 cp "$pkg/umd/index.js" vendor/fflate.js
+fetch_package lamejs 1.2.1
+cp "$pkg/lame.min.js" vendor/
+cat "$pkg/src/main/java/COPYING" >> vendor/lamejs-LICENSE.txt
 fetch_package @fontsource/press-start-2p 5.2.5
 cp "$pkg"/files/*-{cyrillic,latin}-400-normal.woff2 assets/
 fetch_package @fontsource-variable/nunito-sans 5.2.5

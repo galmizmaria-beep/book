@@ -3,7 +3,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const base={paper:'#fff9e9',ink:'#352e24',accent:'#317449',note:'#438252',mark:'#ffe19b',font:'Georgia',size:19,leading:1.55,margin:10,effect:'flip',duration:500,background:''}
 const page=(title,html='')=>({id:uid(),title,html,style:{},notes:[]})
 function project(title,pages){
-  return {version:1,title,pages,toc:[],gallery:[],spread:true,cover:false,design:{...base},lang:'ru'}
+  return {version:1,mediaVersion:1,title,pages,toc:[],gallery:[],spread:true,cover:false,design:{...base},lang:'ru'}
 }
 const audioOK=src=>typeof src==='string'&&/^data:audio\/(mpeg|mp4|wav|ogg|webm|aac|flac);base64,[a-z0-9+/]+=*$/i.test(src)
 const imageOK=src=>typeof src==='string'&&/^data:image\/(jpeg|jpg|webp|png|gif);base64,[a-z0-9+/]+=*$/i.test(src)
@@ -121,9 +121,9 @@ function published(b){
   const ids=new Set(pages.map(p=>p.id))
   return {title:b.title,lang:b.lang,cover:b.cover,spread:b.spread,design:b.design,pages,toc:b.toc.filter(c=>ids.has(c.target))}
 }
-function exportHTML(data,compact=false){
+function exportHTML(data,compact=false,backdrop=meadowData){
   if(!data.pages.length)throw Error(t('Нет видимых страниц','No visible pages'))
-  const landscape=data.pages.some(p=>!(p.style.background??data.design.background))?meadowData:''
+  const landscape=data.pages.some(p=>!(p.style.background??data.design.background))?backdrop:''
   const json=JSON.stringify({...data,landscape},null,compact?0:2).replaceAll('<','\\u003c')
   return '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(data.title)+'</title><body><script>('+ (compact?readerMin:reader.toString())+')('+json+')</script></body>'
 }
@@ -134,27 +134,109 @@ function download(data,name,type){
   a.click()
   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
-async function resizeImage(src){
-  const img=new Image()
-  img.src=src
-  await img.decode()
-  const canvas=document.createElement('canvas'),s=Math.min(1,1500/Math.max(img.width,img.height))
-  canvas.width=img.width*s;canvas.height=img.height*s
-  canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height)
-  const result=canvas.toDataURL('image/webp',.84)
-  return result.length<src.length?result:src
+const uploadQuality={edge:1660,quality:.82,rate:24000,kbps:56}
+const htmlQuality={edge:1360,quality:.72,rate:24000,kbps:40}
+const linkQuality={edge:420,quality:.52,rate:16000,kbps:16}
+
+async function resizeImage(src,{edge,quality}=uploadQuality,img=new Image()){
+  // Drawing animated images on canvas would silently discard their other frames.
+  if(src.startsWith('data:image/gif'))return src
+  const header=atob(src.slice(src.indexOf(',')+1,src.indexOf(',')+1+128))
+  if(header.includes('ANIM')||header.includes('acTL'))return src
+  if(!img.width){img.src=src;await img.decode()}
+  const canvas=document.createElement('canvas'),s=Math.min(1,edge/Math.max(img.width,img.height))
+  canvas.width=Math.max(1,Math.round(img.width*s))
+  canvas.height=Math.max(1,Math.round(img.height*s))
+  const ctx=canvas.getContext('2d')
+  ctx.imageSmoothingQuality='high'
+  ctx.drawImage(img,0,0,canvas.width,canvas.height)
+  const result=canvas.toDataURL('image/webp',quality)
+  return imageOK(result)&&result.length<src.length?result:src
 }
-async function optimized(data){
-  const out=structuredClone(data)
-  for(const p of out.pages){
-    if(p.image)p.image=await resizeImage(p.image)
-    for(const a of p.notes)if(a.src)a.src=await resizeImage(a.src)
+
+async function compressAudio(src,{rate,kbps}=uploadQuality){
+  // decodeAudioData resamples to the offline context's rate without playing the file.
+  const bytes=fflate.strToU8(atob(src.split(',')[1]),true)
+  const context=new OfflineAudioContext(1,1,rate)
+  const buffer=await context.decodeAudioData(bytes.buffer)
+  if(!buffer.length||buffer.duration*kbps*125>=bytes.length)return src
+  if(kbps===linkQuality.kbps&&buffer.duration>6)return src
+  const channels=Array.from({length:buffer.numberOfChannels},(_,i)=>buffer.getChannelData(i))
+  const encoder=new lamejs.Mp3Encoder(1,rate,kbps)
+  const chunks=[],samples=new Int16Array(1152)
+  for(let offset=0;offset<buffer.length;offset+=samples.length){
+    const count=Math.min(samples.length,buffer.length-offset)
+    for(let i=0;i<count;i++){
+      let sample=0
+      for(const channel of channels)sample+=channel[offset+i]
+      samples[i]=Math.round(32767*Math.max(-1,Math.min(1,sample/channels.length)))
+    }
+    chunks.push(encoder.encodeBuffer(samples.subarray(0,count)))
+    if(offset%(1152*80)===0)await new Promise(resolve=>setTimeout(resolve,0))
+  }
+  chunks.push(encoder.flush())
+  const mp3=new Blob(chunks,{type:'audio/mpeg'})
+  return mp3.size&&mp3.size<bytes.length?readURL(mp3):src
+}
+
+async function smallerMedia(src,settings=uploadQuality,img){
+  try{
+    return await (src.startsWith('data:audio/')?compressAudio(src,settings):resizeImage(src,settings,img))
+  }catch{
+    // Keep a playable original when the browser lacks a decoder or encoder.
+    return src
+  }
+}
+
+// Work on newly imported pages or on an isolated public copy, never the active project.
+async function shrinkMedia(book,settings=uploadQuality){
+  const cache=new Map()
+  async function shrink(src){
+    if(settings!==htmlQuality&&(src===foxData||src===bellData))return src
+    if(!cache.has(src))cache.set(src,await smallerMedia(src,settings))
+    return cache.get(src)
+  }
+  for(const p of book.pages){
+    if(p.image)p.image=await shrink(p.image)
+    for(const a of p.notes){
+      if(a.src)a.src=await shrink(a.src)
+      if(a.audio)a.audio=await shrink(a.audio)
+    }
+    if(!p.html.includes('<img'))continue
     const tmp=document.createElement('template')
     tmp.innerHTML=p.html
-    for(const img of tmp.content.querySelectorAll('img'))img.src=await resizeImage(img.src)
+    for(const img of tmp.content.querySelectorAll('img'))img.src=await shrink(img.src)
     p.html=tmp.innerHTML
   }
-  return exportHTML(out,true)
+  if(book.gallery)for(const [i,src] of book.gallery.entries())book.gallery[i]=await shrink(src)
+  return book
+}
+
+async function openProject(bytes){
+  const book=unpack(bytes)
+  if(book.mediaVersion!==1){
+    await shrinkMedia(book)
+    book.mediaVersion=1
+  }
+  return book
+}
+
+async function prepareGenially(data){
+  // Reuse built-in art and sound by reference. Existing #v1 readers can open these links.
+  let url=portableLink(data)
+  if(url)return {url}
+  if(!data.pages.some(p=>p.runs)){
+    // Try smaller illustrations and short voice clips. Keep readable PDF scans.
+    url=portableLink(await shrinkMedia(structuredClone(data),linkQuality))
+    if(url)return {url}
+  }
+  return {url:'',html:await optimized(data)}
+}
+
+async function optimized(data){
+  const out=await shrinkMedia(structuredClone(data),htmlQuality)
+  const backdrop=out.pages.some(p=>!(p.style.background??out.design.background))
+  return exportHTML(out,true,backdrop?await smallerMedia(meadowData,htmlQuality):'')
 }
 function ranges(value,length){
   const chosen=new Set()
@@ -184,8 +266,10 @@ async function pdfPages(pdf,doc,createCanvas=()=>document.createElement("canvas"
     await src.render({canvasContext:canvas.getContext('2d'),viewport:view}).promise
     const p=pages[i]
     p.ratio=view.width/view.height
-    p.image=canvas.toDataURL('image/jpeg',small?.7:.93)
+    p.image=canvas.toDataURL('image/jpeg',small?.7:.84)
     if(!small){
+      const webp=canvas.toDataURL('image/webp',uploadQuality.quality)
+      if(imageOK(webp)&&webp.length<p.image.length)p.image=webp
       const content=await src.getTextContent()
       p.runs=content.items.filter(a=>a.str).map(a=>{
         const m=pdf.Util.transform(view.transform,a.transform)
@@ -285,10 +369,11 @@ async function importFiles(files){
       const image=await readURL(file)
       if(!imageOK(image))throw Error(t('Формат не поддерживается','Unsupported format'))
       const img=new Image();img.src=image;await img.decode()
-      pages.push({...page(name),image,ratio:img.width/img.height})
+      pages.push({...page(name),image:await smallerMedia(image,uploadQuality,img),ratio:img.width/img.height})
       continue
     }
     if(chunk.render)resources.push(chunk)
+    else await shrinkMedia(chunk)
     pages.push(...chunk.pages);toc.push(...chunk.toc)
   }
   if(!pages.length)throw Error(t('Нет доступных страниц','No readable pages'))
@@ -299,13 +384,15 @@ async function importFiles(files){
 const readerURL='https://galmizmaria-beep.github.io/book/player.html'
 function portableLink(data){
   const media=[foxData,bellData]
-  const json=JSON.stringify(data,(k,v)=>{
+  // The player restores default design properties during validation.
+  const design=Object.fromEntries(Object.entries(data.design).filter(([k,v])=>v!==base[k]))
+  const json=JSON.stringify({...data,design},(k,v)=>{
     if(k!=='src'&&k!=='image'&&k!=='audio')return v
     const slot=media.indexOf(v)
     return slot<0?v:{asset:slot}
   })
   if(json.length>256000)return ''
-  const buffer=fflate.deflateSync(fflate.strToU8(json),{level:6})
+  const buffer=fflate.deflateSync(fflate.strToU8(json),{level:9})
   if(buffer.length>10500)return ''
   return readerURL+'#v1.'+btoa(fflate.strFromU8(buffer,true)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 }

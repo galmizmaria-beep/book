@@ -213,7 +213,7 @@ function panel(){
   if(tab===5||tab===6){
     out+=hint(t('Перетащите значок в нужное место на странице. Щелчок по значку открывает настройки.','Drag an icon to place it on the page. Click to edit.'))+
       btn(tab===5?'note':'art','plus',tab===5?t('Добавить заметку','Add note'):t('Создать иллюстрацию','Create illustration'),'wide tint')
-    if(tab===6)out+=btn('audio','headphones',t('Добавить аудио','Add audio'),'wide audioButton')+hint(t('MP3, WAV, M4A, OGG, AAC, FLAC, WebM','MP3, WAV, M4A, OGG, AAC, FLAC, WebM'))
+    if(tab===6)out+=btn('audio','headphones',t('Добавить аудио','Add audio'),'wide audioButton')+hint(t('MP3, WAV, M4A, OGG, AAC, FLAC, WebM. Аудио и картинки сжимаются при загрузке.', 'MP3, WAV, M4A, OGG, AAC, FLAC, WebM. Audio and images are compressed on upload.'))
     if(p.image)out+=btn('area','scan',t('Выделить область','Select area'),'wide')
     out+=check(t('Только текущая страница','Current page only'),'filter',filter)
     b.pages.forEach((pg,i)=>pg.notes.forEach((a,j)=>{
@@ -402,19 +402,54 @@ function note(a={}){
       change(()=>{if(a.id)Object.assign(a,item);else p.notes.push(item)})
     })
 }
-function attach(a){
+async function loadAsset(input,file){
+  const projectFile=input.id==='load',audio=input.id==='audioFile'
+  dialog(projectFile?t('Открываю проект…','Opening project…'):t('Сжимаю файл…','Compressing file…'),hint(file.name))
+  const progress=modal.querySelector('.hint')
+  const active=()=>modal.open&&progress.isConnected
+  try{
+    if(projectFile){
+      const book=await openProject(new Uint8Array(await file.arrayBuffer()))
+      if(active()){modal.close();replaceProject(book)}
+      return
+    }
+    let source=await readURL(file)
+    if(audio){
+      const ext=file.name.split('.').pop().toLowerCase()
+      const mime=({mp3:'mpeg',m4a:'mp4',mp4:'mp4',wav:'wav',ogg:'ogg',oga:'ogg',webm:'webm',aac:'aac',flac:'flac'})[ext]
+      if(!mime)throw Error(t('Нужен аудиофайл','Select an audio file'))
+      source='data:audio/'+mime+';base64,'+source.split(',')[1]
+      if(!audioOK(source))throw Error(t('Не удалось прочитать аудио','Invalid audio file'))
+    }else if(!imageOK(source))throw Error(t('Нужна картинка','Select an image'))
+    const result=await smallerMedia(source)
+    if(!active())return
+    const bytes=(result.length-result.indexOf(',')-1)*.75-(result.endsWith('==')?2:result.endsWith('=')?1:0)
+    const size=n=>(n/1024).toFixed(1)+' '+t('КБ','KB')
+    const message=result===source?t('Оставлен исходный файл','Original retained')+' · '+size(file.size):
+      t('Сжато','Compressed')+' · '+size(file.size)+' → '+size(bytes)
+    if(audio)audioPanel({...input.anchor,audio:result,text:file.name.replace(/\.[^.]+$/,'')},message)
+    else attach({...input.artAnchor,src:result},message)
+  }catch(err){
+    if(active()){
+      modal.close()
+      toast(t('Не удалось открыть файл. ','Unable to open file. ')+err.message)
+    }
+  }
+}
+
+function attach(a,message){
   const p=current()
-  dialog(t('Размещение','Placement'),`<img src="${a.src}" style="max-height:110px;max-width:100%" alt="">`+field(t('Цитата','Quote'),'quote',a.quote)+field(t('Подпись','Caption'),'caption',a.text)+field(t('Альтернативный текст','Alternative text'),'alt',a.alt)+
+  dialog(t('Размещение','Placement'),(message?hint(message):'')+`<img src="${a.src}" style="max-height:110px;max-width:100%" alt="">`+field(t('Цитата','Quote'),'quote',a.quote)+field(t('Подпись','Caption'),'caption',a.text)+field(t('Альтернативный текст','Alternative text'),'alt',a.alt)+
     hint(t('Перетащите значок картинки на странице. Ученик откроет её в боковой панели.','Drag the image icon into place. It opens in the side panel.'))+
     check(t('Показывать ученикам','Show to students'),'public',a.public??true)+(a.id?btn('deleteNote:'+a.id,'trash-2',delLabel(),'danger'):''),()=>{
       const item={...a,id:a.id||uid(),quote:$('#quote').value,text:$('#caption').value,alt:$('#alt').value,popup:true,public:$('#public').checked}
       change(()=>{if(a.id)Object.assign(a,item);else p.notes.push(item);if(!b.gallery.includes(a.src))b.gallery.push(a.src)})
     },t('Прикрепить','Attach'))
 }
-function audioPanel(a){
+function audioPanel(a,message){
   const p=current()
   dialog(t('Аудио','Audio')+' · '+titlePage(index),
-    `<audio controls preload="metadata" src="${a.audio}"></audio>`+
+    (message?hint(message):'')+`<audio controls preload="metadata" src="${a.audio}"></audio>`+
     field(t('Название записи','Recording title'),'caption',a.text)+
     field(t('Цитата (необязательно)','Quote (optional)'),'quote',a.quote)+
     check(t('Показывать ученикам','Show to students'),'public',a.public??true)+
@@ -496,7 +531,7 @@ async function generate(){
     if(!res.ok)throw Error(String(res.status))
     const {src}=await res.json()
     if(!imageOK(src))throw Error()
-    d.src=src;d.pending=false
+    d.src=await smallerMedia(src);d.pending=false
     if(modal.open&&button.isConnected)art()
     else toast(t('Иллюстрация готова. Откройте создание иллюстрации.','Illustration ready. Reopen the generator.'))
   }catch(err){
@@ -511,63 +546,152 @@ function publish(kind){
     openTab(1)
     return toast(t('Исправьте ссылки оглавления: ','Fix contents links: ')+broken.map(c=>c.title).join(', '))
   }
-  const html=exportHTML(data)
-  if(kind==='html')return download(html,b.title+'.html','text/html')
+  if(kind==='html')return download(exportHTML(data),b.title+'.html','text/html')
   if(kind==='test'){
     modal.className='student'
     modal.innerHTML=sq('close','x',closeLabel(),'')+'<iframe sandbox="allow-scripts" title="Student"></iframe>'
-    modal.querySelector('iframe').srcdoc=html
+    modal.querySelector('iframe').srcdoc=exportHTML(data)
     icons();modal.showModal()
     return
   }
-  const instant=portableLink(data)
+  geniallyDialog(data)
+}
+
+function geniallyDialog(data){
   const file='book-'+data.pages[0].id.slice(0,8)+'.html'
-  const hosted='https://galmizmaria-beep.github.io/book/'+file
-  const kb=s=>(new Blob([s]).size/1024).toFixed(1)+' KB'
-  dialog(genLabel(),`<div class="genLead">${icon(instant?'circle-check':'file-up')}<div><h3>${instant?t('Код книги готов','Code ready'):t('Сначала разместите HTML','Host the HTML first')}</h3>${hint(instant?t('Скопируйте код и вставьте как внешнее содержимое. После правок скопируйте код заново.','Copy the code into external content. Copy it again after editing.'):t('Для короткой ссылки книга слишком большая. Скачайте HTML и разместите на HTTPS-хостинге. Укажите прямой адрес файла ниже.','This book needs hosting. Download the HTML, upload it to an HTTPS host, then check the file address below.'))}</div></div>`+
-    `<div class="row">${field(t('Ширина','Width'),'width','100%')}${field(t('Высота','Height'),'height','650')}</div>`+
-    field(t('Адрес читалки','Book link'),'url',instant||hosted,'url','placeholder="https://…"')+
-    `<label>${t('Код для Genially','Code for Genially')}<textarea id="code" readonly spellcheck="false"></textarea></label><div id="codeInfo" role="status"></div>`+
-    btn('copy','copy',t('Скопировать код','Copy code'),'wide primary')+
-    `<a id="link" hidden target="_blank" rel="noopener noreferrer">${t('Открыть книгу в браузере ↗','Open book in browser ↗')}</a>`+
-    `<details ${instant?'':'open'}><summary>${t('Файл для хостинга и короткий код','Hosted file and short embed code')}</summary>`+
-    hint(t('Если Genially обрезает длинный код, скачайте HTML ниже. Для своего сайта укажите прямой адрес файла. После загрузки проверьте, что страница доступна по указанному адресу.','If Genially trims the code, download the HTML and use a hosted URL. Check that the file is available at the selected address.'))+
+  const kb=s=>(new Blob([s]).size/1024).toFixed(1)+' '+t('КБ','KB')
+  dialog(genLabel(),
+    `<div class="genLead">${icon('blocks')}<div aria-live="polite"><h3 id="genTitle">${t('Подготовьте книгу','Prepare your book')}</h3>`+
+    `<p class="hint" id="genHint">${t('Сначала облегчите код, затем скопируйте его в Genially. Проект останется без изменений.','Optimize the code first, then copy it into Genially. Your project stays unchanged.')}</p></div></div>`+
+    btn('lighten','minimize-2',t('Облегчить код','Optimize code'),'wide primary')+
+    `<details id="hosting" hidden><summary>${t('Вставка через HTTPS','Embed via HTTPS')}</summary>`+
+    hint(t('Если ссылка слишком длинная, скачайте HTML и разместите на сайте, который разрешает встраивание. Вставьте прямую ссылку на опубликованную книгу.','If the link is too long, download the HTML and upload it to a site that allows embedding. Paste the direct link to the published book.'))+
     btn('compress','download',t('Скачать сжатый HTML','Download optimized HTML'),'wide tint')+
-    `<div id="sizeInfo">${esc(file)} · ${kb(html)}</div>`+
-    btn('hosted','link',t('Подставить адрес файла','Use file address'),'wide')+
-    (instant?btn('instant','rotate-ccw',t('Вернуть встроенную книгу','Restore embedded book'),'wide'):'')+'</details>')
-  const update=()=>{
-    $('#code').value=''
-    $('#link').hidden=true
-    const copy=modal.querySelector('[data-action=copy]')
-    copy.disabled=true
+    '<div id="sizeInfo"></div>'+
+    field(t('Адрес опубликованной книги','Published book URL'),'url','','url','placeholder="https://…"')+
+    btn('verify','link',t('Проверить адрес','Check URL'),'wide',true)+
+    `<div id="manual" hidden>${check(t('Я открыл(а) ссылку и вижу свою книгу','I opened the link and saw my book'),'confirmed',false)}</div></details>`+
+    `<div class="row" id="dimensions">${field(t('Ширина','Width'),'width','100%')}${field(t('Высота','Height'),'height','650')}</div>`+
+    `<label id="codeBox" hidden>${t('Код для Genially','Code for Genially')}<textarea id="code" readonly spellcheck="false"></textarea></label>`+
+    '<div id="codeInfo" role="status"></div>'+
+    btn('copy','copy',t('Скопировать код','Copy code'),'wide primary',true)+
+    `<a id="link" hidden target="_blank" rel="noopener noreferrer">${t('Открыть книгу в браузере ↗','Open book in browser ↗')}</a>`)
+  const button=name=>modal.querySelector('[data-action='+name+']')
+  const lighten=button('lighten'),copy=button('copy'),verify=button('verify'),save=button('compress')
+  const url=$('#url'),hosting=$('#hosting'),info=$('#codeInfo'),code=$('#code'),link=$('#link')
+  const manual=$('#manual'),confirmed=$('#confirmed')
+  let instant='',hosted='',html='',request
+  const active=()=>lighten.isConnected&&modal.open
+  function explain(title,hint){
+    $('#genTitle').textContent=title
+    $('#genHint').textContent=hint
+  }
+  function update(){
+    code.value=''
+    const target=url.value.trim()?hosted:instant
+    link.hidden=!target&&manual.hidden
+    if(!link.hidden)link.href=target||url.value.trim()
+    info.textContent=''
+    if(target){
+      try{
+        code.value=frameCode(target,data.title,$('#width').value,$('#height').value)
+        explain(t('Код готов','Code ready'),t('Скопируйте код и вставьте его в Genially как внешнее содержимое. После правок подготовьте код заново.','Copy the code and embed it as external content in Genially. Repeat after editing.'))
+        info.textContent=t('Длина кода — ','Code length — ')+code.value.length+t(' знаков',' characters')
+      }catch{
+        explain(t('Проверьте размеры блока','Check dimensions'),t('Например, ширина 100% и высота 650.','For example, enter 100% for width and 650 for height.'))
+      }
+    }
+    if(!target&&lighten.hidden){
+      if(url.value.trim())explain(t('Проверьте ссылку','Check your link'),t('Копирование станет доступно после проверки адреса.','Check the URL to enable copying.'))
+      else explain(t('Книга не помещается в ссылку','Book too large for a link'),t('Сжатый HTML готов. Загрузите его на сайт и проверьте адрес ниже. После проверки можно скопировать код.','Upload the optimized HTML to your site and check its URL below to enable copying.'))
+    }
+    copy.disabled=$('#codeBox').hidden=!code.value
+  }
+  $('#width').oninput=$('#height').oninput=()=>{if(hosted||instant&&!url.value.trim())update()}
+  lighten.onclick=async()=>{
+    lighten.disabled=true
+    info.textContent=t('Сжимаю книгу…','Compressing book…')
     try{
-      const url=$('#url').value.trim()
-      $('#code').value=frameCode(url,b.title,$('#width').value,$('#height').value)
-      $('#link').hidden=false;$('#link').href=url
-      $('#codeInfo').textContent=url===hosted?t('Ссылка заработает после публикации файла.','The link will work after uploading the file.'):''
-      copy.disabled=false
+      const result=await prepareGenially(data)
+      if(!active())return
+      instant=result.url
+      html=result.html
+      lighten.hidden=true
+      hosting.hidden=false
+      if(!instant){
+        hosting.open=true
+        $('#sizeInfo').textContent=file+' · '+kb(html)
+      }
+      update()
     }catch{
-      $('#codeInfo').textContent=t('Нужны адрес https:// и размеры блока, например 100% и 650.','Enter an HTTPS URL and dimensions, e.g. 100% and 650.')
+      lighten.disabled=false
+      info.textContent=t('Не удалось подготовить книгу. Попробуйте ещё раз.','Could not prepare book. Try again.')
     }
   }
-  for(const id of ['url','width','height'])$('#'+id).oninput=update
-  modal.querySelector('[data-action=hosted]').onclick=()=>{$('#url').value=hosted;update()}
-  if(instant)modal.querySelector('[data-action=instant]').onclick=()=>{$('#url').value=instant;update()}
-  update()
-  modal.querySelector('[data-action=compress]').onclick=async e=>{
-    const button=e.currentTarget
-    button.disabled=true
+  save.onclick=async()=>{
+    save.disabled=true
     try{
-      const mini=await optimized(data)
-      if(!button.isConnected)return
-      $('#sizeInfo').textContent=file+' · '+kb(html)+' → '+kb(mini)
-      download(mini,file,'text/html')
-    }catch{
-      $('#sizeInfo').textContent=t('Сохраняю файл без сжатия','Saving original file')
+      html=html||await optimized(data)
+      if(!active())return
+      $('#sizeInfo').textContent=file+' · '+kb(html)
       download(html,file,'text/html')
-    }finally{button.disabled=false}
+    }catch{
+      info.textContent=t('Не удалось скачать HTML.','Could not download HTML.')
+    }finally{save.disabled=false}
   }
+  url.oninput=()=>{
+    request?.abort()
+    request=null
+    hosted=''
+    confirmed.checked=false
+    manual.hidden=verify.disabled=true
+    update()
+    if(!url.value.trim())return
+    try{
+      frameCode(url.value.trim(),data.title,'100%','650')
+      verify.disabled=false
+      info.textContent=t('Нажмите «Проверить адрес».','Click “Check URL”.')
+    }catch{
+      info.textContent=t('Укажите прямой адрес книги с https://','Enter the direct HTTPS book URL.')
+    }
+  }
+  confirmed.onchange=()=>{
+    hosted=confirmed.checked?url.value.trim():''
+    update()
+  }
+  verify.onclick=async()=>{
+    url.oninput()
+    if(verify.disabled)return
+    verify.disabled=true
+    const address=url.value.trim(),controller=new AbortController()
+    request=controller
+    const timeout=setTimeout(()=>controller.abort(),10000)
+    info.textContent=t('Проверяю адрес…','Checking URL…')
+    try{
+      const res=await fetch(address,{method:'HEAD',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',signal:controller.signal})
+      if(!active()||request!==controller||address!==url.value.trim())return
+      if([405,501].includes(res.status))throw Error()
+      if(!res.ok){
+        info.textContent='HTTP '+res.status+t(' — проверьте адрес и убедитесь, что файл опубликован.',' — check the URL and make sure the file is published.')
+        return
+      }
+      if(!res.headers.get('content-type')?.includes('text/html')){
+        info.textContent=t('Нужна ссылка на HTML-страницу книги.','Use the book’s HTML page URL.')
+        return
+      }
+      hosted=address
+      update()
+    }catch{
+      if(!active()||request!==controller||address!==url.value.trim())return
+      manual.hidden=false
+      update()
+      info.textContent=t('Автопроверка недоступна. Откройте ссылку ниже и подтвердите, что книга видна.','Cannot check automatically. Open the link below and confirm you see the book.')
+    }finally{
+      clearTimeout(timeout)
+      if(request===controller)verify.disabled=false
+    }
+  }
+  modal.addEventListener('close',()=>request?.abort(),{once:true})
 }
 function swap(array,from,to){
   if(to<0||to>=array.length)return
@@ -591,6 +715,7 @@ function dispatch(action,value){
     case 'gen':case 'test':case 'html':return publish(action)
     case 'copy':{
       const code=$('#code')
+      if(!code?.value)return
       code.select()
       const result=ok=>$('#codeInfo').textContent=ok?t('Код скопирован','Code copied'):t('Код выделен. Нажмите ⌘C или Ctrl+C.','Code selected. Press Cmd+C or Ctrl+C.')
       const fallback=()=>{try{result(document.execCommand('copy'))}catch{result(false)}}
@@ -736,23 +861,8 @@ document.addEventListener('change',async e=>{
     const files=[...el.files]
     el.value=''
     if(!files.length)return
-    try{
-      if(k==='import')return await loadFiles(files)
-      if(k==='load')return replaceProject(unpack(new Uint8Array(await files[0].arrayBuffer())))
-      if(k==='audioFile'){
-        const f=files[0],ext=f.name.split('.').pop().toLowerCase()
-        const mime=({mp3:'mpeg',m4a:'mp4',mp4:'mp4',wav:'wav',ogg:'ogg',oga:'ogg',webm:'webm',aac:'aac',flac:'flac'})[ext]
-        if(!mime)throw Error(t('Нужен аудиофайл','Select an audio file'))
-        const audio='data:audio/'+mime+';base64,'+(await readURL(f)).split(',')[1]
-        if(!audioOK(audio))throw Error(t('Не удалось прочитать аудио','Invalid audio file'))
-        return audioPanel({...el.anchor,audio,text:f.name.replace(/\.[^.]+$/,'')})
-      }
-      if(k==='picture'){
-        const src=await readURL(files[0])
-        if(!imageOK(src))throw Error()
-        attach({...el.artAnchor,src})
-      }
-    }catch(err){toast(t('Не удалось открыть файл. ','Unable to open file. ')+err.message)}
+    if(k==='import')return loadFiles(files)
+    return loadAsset(el,files[0])
   }
 })
 document.addEventListener('keydown',e=>{

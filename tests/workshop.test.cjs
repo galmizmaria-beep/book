@@ -16,7 +16,7 @@ const dom=new JSDOM(file('index.html'),{url:'http://localhost/',runScripts:'outs
 const w=dom.window
 setup(w)
 Object.defineProperties(w.document.querySelector("#stage"),{clientWidth:{value:950},clientHeight:{value:580}})
-const scripts=['vendor/fflate.js','vendor/lucide.min.js','demo.js','reader.js','formats.js','editor.js']
+const scripts=['vendor/lame.min.js','vendor/fflate.js','vendor/lucide.min.js','demo.js','reader.js','formats.js','editor.js']
 for(const s of scripts){
   const script=new w.Function(file(s))
   if(s.startsWith('vendor'))w.eval(file(s))
@@ -94,14 +94,33 @@ test('input cleanup and ranges',()=>{
   const text=evaluate('clean')('<p onclick="x()">ok<img src="https://invalid"><a href="javascript:bad">link</a></p>')
   assert.equal(text,'<p>ok<a>link</a></p>')
 })
-test('HTTPS embed and local overrides',()=>{
+test('HTTPS embed and local overrides',async()=>{
   click('gen')
+  await $('[data-action=lighten]').onclick()
   $('#url').value='http://example.org/book'
   $('#url').oninput()
   assert.equal($('#code').value,'')
   $('#url').value='https://example.org/book'
   $('#url').oninput()
+  assert.equal($('#code').value,'')
+  w.fetch=async()=>new Response(null,{status:404})
+  await $('[data-action=verify]').onclick()
+  assert.match($('#codeInfo').textContent,/404/)
+  assert.equal($('#code').value,'')
+  assert.ok($('[data-action=copy]').disabled)
+  assert.ok($('#manual').hidden)
+  w.fetch=async()=>new Response(null,{headers:{'Content-Type':'text/html'}})
+  await $('[data-action=verify]').onclick()
   assert.ok($('#code').value.startsWith('<iframe src="https://example.org/book"'))
+  $('#url').value='https://example.org/new'
+  $('#url').oninput()
+  assert.equal($('#code').value,'')
+  w.fetch=async()=>{throw new TypeError('CORS')}
+  await $('[data-action=verify]').onclick()
+  assert.ok(!$('#manual').hidden&&$('[data-action=copy]').disabled)
+  $('#confirmed').click()
+  assert.match($('#code').value,/example.org\/new/)
+  delete w.fetch
   click('close');click('tab','3')
   $('#scope').value='current'
   $('#scope').dispatchEvent(new w.Event('change',{bubbles:true}))
@@ -193,20 +212,37 @@ test('inline author editing saves or cancels and can be undone',()=>{
   click('undo')
   assert.ok($('.copy h1'))
 })
-test('new Genially code opens public snapshot, without providing a URL',()=>{
+test('new Genially code opens public snapshot, without providing a URL',async()=>{
   evaluate("current().notes.push({id:'priv',text:'private caption',public:false,audio:bellData});current().style.ink='#184082'")
   click('gen')
+  assert.equal($('#code').value,'')
+  assert.ok($('[data-action=copy]').disabled)
+  assert.equal($('[data-action=lighten]').textContent,'Облегчить код')
+  const ready=$('[data-action=lighten]').onclick()
+  assert.ok($('[data-action=copy]').disabled)
+  await ready
   const code=$('#code').value
+  let copied
+  w.navigator.clipboard={writeText:async text=>{copied=text}}
+  click('copy')
+  await Promise.resolve()
+  assert.equal(copied,code)
+  $('#width').value='broken'
+  $('#width').oninput()
+  assert.ok($('[data-action=copy]').disabled)
+  $('#width').value='95%'
+  $('#width').oninput()
+  assert.match($('#code').value,/width="95%"/)
   assert.ok(code.startsWith('<iframe src="https://galmizmaria-beep.github.io/book/player.html#v1.'))
   assert.ok(!$('#modal [data-action=copy]').disabled)
-  const hash=new URL($('#url').value).hash
+  const hash=new URL($('#link').href).hash
   const p=evaluate('decodeLink')(hash)
   assert.equal(p.pages[1].style.ink,'#184082')
   assert.ok(p.landscape.startsWith('data:image/jpeg;base64,'))
   assert.equal(p.pages[1].notes.length,1)
   assert.ok(p.pages[2].notes[0].audio.startsWith('data:audio/wav;'))
   assert.equal(p.pages[3].notes[0].src,p.pages[0].image)
-  const readerDOM=new JSDOM(file('player.html'),{url:$('#url').value,runScripts:'dangerously',beforeParse:setup})
+  const readerDOM=new JSDOM(file('player.html'),{url:$('#link').href,runScripts:'dangerously',beforeParse:setup})
   const d=readerDOM.window.document
   for(const name of ['vendor/fflate.js','demo.js','formats.js','reader.js','player.js']){
     const tag=d.createElement('script')
@@ -395,4 +431,113 @@ test('a private marker does not move nearby public markers after export',()=>{
   assert.equal(output.pages[1].notes[0].markerPos.y,19)
   data.pages[1].notes[0].markerPos={x:NaN,y:77}
   assert.throws(()=>evaluate('validate')(data))
+})
+
+test('changing a hosted URL discards pending verification',async()=>{
+  click('gen')
+  await $('[data-action=lighten]').onclick()
+  $('#url').value='https://example.org/first'
+  $('#url').oninput()
+  let finish
+  w.fetch=()=>new Promise(resolve=>finish=resolve)
+  const pending=$('[data-action=verify]').onclick()
+  $('#url').value='https://example.org/second'
+  $('#url').oninput()
+  finish(new Response(null,{headers:{'Content-Type':'text/html'}}))
+  await pending
+  assert.ok($('[data-action=copy]').disabled)
+  assert.equal($('#code').value,'')
+  delete w.fetch
+  click('close')
+})
+
+test('large public book never suggests or copies a nonexistent hosted URL',async()=>{
+  evaluate("replaceProject(project('Big',[page('Page','<p>'+'x'.repeat(260000)+'</p>')]))")
+  click('gen')
+  await $('[data-action=lighten]').onclick()
+  assert.ok($('#hosting').open)
+  assert.match($('#sizeInfo').textContent,/book-.*\.html/)
+  assert.equal($('#url').value,'')
+  assert.equal($('#code').value,'')
+  assert.ok($('#link').hidden)
+  assert.ok($('[data-action=copy]').disabled)
+  click('close')
+})
+
+test('real WebP compression covers image pages, repeated pictures, gallery and inline HTML',async()=>{
+  const canvas=require('@napi-rs/canvas')
+  const create=w.document.createElement.bind(w.document),Image=w.Image
+  w.Image=canvas.Image
+  w.document.createElement=(name,...args)=>name==='canvas'?canvas.createCanvas(1,1):create(name,...args)
+  try{
+    const src='data:image/png;base64,'+canvas.createCanvas(2400,1600).toBuffer('image/png').toString('base64')
+    const book=evaluate('project("Media",[page("Page")])')
+    const p=book.pages[0]
+    p.image=src;p.ratio=1.5
+    p.html='<img src="'+src+'">'
+    p.notes.push({id:'pic',text:'Picture',src,public:true})
+    book.gallery.push(src)
+    delete book.mediaVersion
+    const result=await evaluate('book=>openProject(pack(book))')(book)
+    const webp=result.pages[0].image
+    assert.match(webp,/^data:image\/webp;/)
+    assert.ok(webp.length<src.length)
+    assert.equal(result.gallery[0],webp)
+    assert.equal(result.pages[0].notes[0].src,webp)
+    assert.ok(result.pages[0].html.includes(webp))
+    const image=await canvas.loadImage(webp)
+    assert.equal(image.width,1660)
+    const reopened=await evaluate('book=>openProject(pack(book))')(result)
+    assert.equal(reopened.gallery[0],webp)
+    const file=new w.File([Buffer.from(src.split(',')[1],'base64')],'test.png',{type:'image/png'})
+    const imported=await evaluate('importFiles')([file])
+    assert.equal(imported.pages[0].image,webp)
+    assert.equal(imported.pages[0].ratio,1.5)
+    await evaluate('loadAsset')($('#picture'),file)
+    assert.equal($('#modal img').src,webp)
+    assert.match($('#modal .hint').textContent,/→/)
+    click('close')
+  }finally{
+    w.Image=Image
+    w.document.createElement=create
+  }
+})
+
+test('audio compression encodes MP3, keeps smaller originals and never mutates the project on export',async()=>{
+  const wav=Buffer.from(w.bellData.split(',')[1],'base64')
+  wav.writeUInt32LE(32036,4)
+  wav.writeUInt32LE(32000,40)
+  const raw='data:audio/wav;base64,'+wav.subarray(0,32044).toString('base64')
+  assert.equal(await evaluate('smallerMedia')(raw),raw)
+  w.OfflineAudioContext=class{
+    constructor(channels,length,rate){this.rate=rate}
+    async decodeAudioData(bytes){
+      const samples=new Int16Array(bytes,44)
+      const pcm=Float32Array.from({length:this.rate},(_,i)=>samples[Math.floor(i*16000/this.rate)]/32768)
+      return {duration:1,length:pcm.length,numberOfChannels:1,getChannelData:()=>pcm}
+    }
+  }
+  try{
+    const encoded=await evaluate('smallerMedia')(raw)
+    assert.match(encoded,/^data:audio\/mpeg;base64,/)
+    assert.ok(encoded.length<raw.length/3)
+    const file=new w.File([wav.subarray(0,32044)],'clip.wav',{type:'audio/wav'})
+    await evaluate('loadAsset')($('#audioFile'),file)
+    assert.equal($('#modal audio').src,encoded)
+    assert.match($('#modal .hint').textContent,/→/)
+    click('close')
+    const bytes=Buffer.from(encoded.split(',')[1],'base64')
+    assert.equal(bytes[0],255)
+    assert.equal(bytes[1]&224,224)
+    const small='data:audio/mpeg;base64,Zm9v'
+    assert.equal(await evaluate('smallerMedia')(small),small)
+    const book=evaluate('project("Sound",[page("Page")])')
+    book.pages[0].notes.push({audio:raw,id:'song',public:true,text:'Audio'})
+    const data=evaluate('published')(book)
+    assert.equal(evaluate('portableLink')(data),'')
+    const result=await evaluate('prepareGenially')(data)
+    const opened=evaluate('decodeLink')(new URL(result.url).hash)
+    assert.match(opened.pages[0].notes[0].audio,/^data:audio\/mpeg;/)
+    assert.equal(data.pages[0].notes[0].audio,raw)
+  }finally{delete w.OfflineAudioContext}
 })

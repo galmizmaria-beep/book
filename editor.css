@@ -197,3 +197,9 @@ html[lang=en] #modal.student:before{content:'Student view'}
 #stage .marker.movable:hover{color:white;filter:brightness(1.08);border-color:#fff}
 #stage .marker.movable[data-kind=note]:hover{background:var(--note)}
 #stage:has(#inlineText) .marker{pointer-events:none;opacity:.35}
+
+#dimensions label{flex:1;min-width:0}
+#codeBox{margin-top:0}
+#code{resize:vertical;overflow-wrap:anywhere}
+#hosting button{white-space:normal}
+#manual{color:var(--green)}
