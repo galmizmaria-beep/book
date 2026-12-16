@@ -136,7 +136,8 @@ function download(data,name,type){
 }
 const uploadQuality={edge:1660,quality:.82,rate:24000,kbps:56}
 const htmlQuality={edge:1360,quality:.72,rate:24000,kbps:40}
-const linkQuality={edge:420,quality:.52,rate:16000,kbps:16}
+const linkQuality={edge:1024,quality:.66,rate:16000,kbps:24}
+const smallLinkQuality={edge:800,quality:.50,rate:16000,kbps:16}
 
 async function resizeImage(src,{edge,quality}=uploadQuality,img=new Image()){
   // Drawing animated images on canvas would silently discard their other frames.
@@ -160,7 +161,6 @@ async function compressAudio(src,{rate,kbps}=uploadQuality){
   const context=new OfflineAudioContext(1,1,rate)
   const buffer=await context.decodeAudioData(bytes.buffer)
   if(!buffer.length||buffer.duration*kbps*125>=bytes.length)return src
-  if(kbps===linkQuality.kbps&&buffer.duration>6)return src
   const channels=Array.from({length:buffer.numberOfChannels},(_,i)=>buffer.getChannelData(i))
   const encoder=new lamejs.Mp3Encoder(1,rate,kbps)
   const chunks=[],samples=new Int16Array(1152)
@@ -189,14 +189,15 @@ async function smallerMedia(src,settings=uploadQuality,img){
 }
 
 // Work on newly imported pages or on an isolated public copy, never the active project.
-async function shrinkMedia(book,settings=uploadQuality){
+async function shrinkMedia(book,settings=uploadQuality,progress){
   const cache=new Map()
   async function shrink(src){
     if(settings!==htmlQuality&&(src===foxData||src===bellData))return src
     if(!cache.has(src))cache.set(src,await smallerMedia(src,settings))
     return cache.get(src)
   }
-  for(const p of book.pages){
+  for(const [index,p] of book.pages.entries()){
+    if(progress)progress(index+1)
     if(p.image)p.image=await shrink(p.image)
     for(const a of p.notes){
       if(a.src)a.src=await shrink(a.src)
@@ -221,18 +222,76 @@ async function openProject(bytes){
   return book
 }
 
-async function prepareGenially(data){
-  // Reuse built-in art and sound by reference. Existing #v1 readers can open these links.
-  let url=portableLink(data)
-  if(url)return {url}
-  if(!data.pages.some(p=>p.runs)){
-    // Try smaller illustrations and short voice clips. Keep readable PDF scans.
-    url=portableLink(await shrinkMedia(structuredClone(data),linkQuality))
-    if(url)return {url}
-  }
-  return {url:'',html:await optimized(data)}
+// Local limits for our reader. Genially can apply different limits to pasted HTML.
+const linkBytes=180000
+const decodedBytes=2*1024*1024
+
+function sectionLink(book,start,end){
+  const pages=book.pages.slice(start,end)
+  const ids=new Set(pages.map(p=>p.id))
+  const toc=book.toc.filter(c=>ids.has(c.target))
+  return portableLink({...book,pages,toc,cover:start===0&&book.cover},linkBytes)
 }
 
+// Measure the actual compressed content. Keep page order and account for every visible page,
+// including pages that are too large to embed even on their own.
+async function splitLinks(book,maxPages,progress){
+  const parts=[]
+  for(let start=0;start<book.pages.length;){
+    const limit=Math.min(book.pages.length-start,maxPages)
+    let count=0,url='',upper=1
+    while(upper<=limit){
+      const candidate=sectionLink(book,start,start+upper)
+      if(!candidate)break
+      count=upper
+      url=candidate
+      if(count===limit)break
+      upper=Math.min(limit,upper*2)
+    }
+    while(upper-count>1){
+      const mid=Math.floor((count+upper)/2)
+      const candidate=sectionLink(book,start,start+mid)
+      if(candidate){count=mid;url=candidate}
+      else upper=mid
+    }
+    const end=start+Math.max(count,1)
+    parts.push({first:start+1,last:end,url})
+    start=end
+    progress(start)
+    await new Promise(resolve=>setTimeout(resolve,0))
+  }
+  return parts
+}
+
+async function prepareGenially(data,maxPages=Infinity,progress=()=>{}){
+  const total=data.pages.length
+  const whole=url=>({parts:[{first:1,last:total,url}],url})
+  if(total<=maxPages&&!data.pages.some(p=>p.runs)){
+    const short=portableLink(data)
+    if(short)return whole(short)
+  }
+  // All resampling is done from the editor copy. Retain the PDF text and marker coordinates.
+  const source={...data,pages:data.pages.map(p=>{
+    if(!p.runs)return p
+    const runs=p.runs.map(run=>{
+      const rounded={...run}
+      for(const k of ['x','y','width','size'])if(Number.isFinite(run[k]))rounded[k]=Math.round(run[k]*100)/100
+      return rounded
+    })
+    return {...p,runs}
+  })}
+  let out
+  const qualities=total>maxPages?[smallLinkQuality]:[linkQuality,smallLinkQuality]
+  for(const quality of qualities){
+    out=await shrinkMedia(structuredClone(source),quality,i=>progress(i,quality===linkQuality?'compress':'reduce'))
+    if(total<=maxPages){
+      const url=portableLink(out,linkBytes)
+      if(url)return whole(url)
+    }
+  }
+  const parts=await splitLinks(out,maxPages,i=>progress(i,'split'))
+  return {parts,url:parts[0].url}
+}
 async function optimized(data){
   const out=await shrinkMedia(structuredClone(data),htmlQuality)
   const backdrop=out.pages.some(p=>!(p.style.background??out.design.background))
@@ -382,7 +441,7 @@ async function importFiles(files){
 
 // The URL stores public data only. Standard artwork and sample audio already live with the hosted reader.
 const readerURL='https://galmizmaria-beep.github.io/book/player.html'
-function portableLink(data){
+function portableLink(data,limit=10500){
   const media=[foxData,bellData]
   // The player restores default design properties during validation.
   const design=Object.fromEntries(Object.entries(data.design).filter(([k,v])=>v!==base[k]))
@@ -391,15 +450,22 @@ function portableLink(data){
     const slot=media.indexOf(v)
     return slot<0?v:{asset:slot}
   })
-  if(json.length>256000)return ''
-  const buffer=fflate.deflateSync(fflate.strToU8(json),{level:9})
-  if(buffer.length>10500)return ''
-  return readerURL+'#v1.'+btoa(fflate.strFromU8(buffer,true)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+  if(json.length>decodedBytes)return ''
+  const raw=fflate.strToU8(json)
+  if(raw.length>decodedBytes)return ''
+  const buffer=fflate.deflateSync(raw,{level:9})
+  if(buffer.length>limit)return ''
+  const legacy=buffer.length<=10500&&raw.length<=1024*1024
+  const prefix=legacy?'#v1.':'?v=5#v2.'
+  return readerURL+prefix+btoa(fflate.strFromU8(buffer,true)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 }
 function decodeLink(hash){
-  if(!/^#v1\.[a-zA-Z0-9_-]{1,14000}$/.test(hash))throw Error('link')
+  const max=hash.startsWith('#v1.')?14000:linkBytes*4/3
+  if(hash.length>max+4||!/^#v[12]\.[a-zA-Z0-9_-]+$/.test(hash))throw Error('link')
   const bytes=fflate.strToU8(atob(hash.slice(4).replaceAll('-','+').replaceAll('_','/')),true)
-  const json=fflate.strFromU8(fflate.inflateSync(bytes,{out:new Uint8Array(1024*1024)}))
+  const raw=fflate.inflateSync(bytes,{out:new Uint8Array(decodedBytes+1)})
+  if(raw.length>decodedBytes)throw Error('link')
+  const json=fflate.strFromU8(raw)
   const data=JSON.parse(json,(k,v)=>{
     if(v&&typeof v==='object'&&Object.hasOwn(v,'asset')&&['src','image','audio'].includes(k))return [foxData,bellData][v.asset]
     return v

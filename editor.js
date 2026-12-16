@@ -560,11 +560,17 @@ function publish(kind){
 function geniallyDialog(data){
   const file='book-'+data.pages[0].id.slice(0,8)+'.html'
   const kb=s=>(new Blob([s]).size/1024).toFixed(1)+' '+t('КБ','KB')
+  const total=data.pages.length
+  const capacity=t('Видимых страниц — ','Visible pages — ')+total+'. '+t('Нажмите «Облегчить код». Сожмём PDF, картинки и аудио в копии для Genially.','Click “Optimize code” to compress PDF pages, images and audio in the Genially copy.')
   dialog(genLabel(),
     `<div class="genLead">${icon('blocks')}<div aria-live="polite"><h3 id="genTitle">${t('Подготовьте книгу','Prepare your book')}</h3>`+
-    `<p class="hint" id="genHint">${t('Сначала облегчите код, затем скопируйте его в Genially. Проект останется без изменений.','Optimize the code first, then copy it into Genially. Your project stays unchanged.')}</p></div></div>`+
+    `<p class="hint" id="genHint">${capacity}</p></div></div>`+
+    `<div id="limitBox" ${total===1?'hidden':''}>${select(t('Страниц в одном коде','Pages per code'),'perCode',[['auto',t('Автоматически','Automatic')],...[1,2,3,4,8].filter(n=>n<total).map(n=>[n,t('До ','Up to ')+n])],'auto')}</div>`+
+    '<div id="estimates">'+hint(t('Ориентир на один код — 1–2 страницы PDF с иллюстрациями или 2–3 с текстом. Аудио уменьшает это количество. Точный расчёт появится после сжатия.','Estimate per code — 1–2 illustrated PDF pages or 2–3 text PDF pages. Audio reduces capacity. See the actual count after compression.'))+'</div>'+
     btn('lighten','minimize-2',t('Облегчить код','Optimize code'),'wide primary')+
-    `<details id="hosting" hidden><summary>${t('Вставка через HTTPS','Embed via HTTPS')}</summary>`+
+    `<label id="partBox" hidden>${t('Часть книги · видимые страницы','Book part · visible pages')}<select id="part"></select></label>`+
+    '<p class="hint" id="partWarning" hidden></p>'+
+    `<details id="hosting" hidden><summary>${t('Вся книга по короткой ссылке через HTTPS','Whole book via a short HTTPS link')}</summary>`+
     hint(t('Если ссылка слишком длинная, скачайте HTML и разместите на сайте, который разрешает встраивание. Вставьте прямую ссылку на опубликованную книгу.','If the link is too long, download the HTML and upload it to a site that allows embedding. Paste the direct link to the published book.'))+
     btn('compress','download',t('Скачать сжатый HTML','Download optimized HTML'),'wide tint')+
     '<div id="sizeInfo"></div>'+
@@ -580,7 +586,8 @@ function geniallyDialog(data){
   const lighten=button('lighten'),copy=button('copy'),verify=button('verify'),save=button('compress')
   const url=$('#url'),hosting=$('#hosting'),info=$('#codeInfo'),code=$('#code'),link=$('#link')
   const manual=$('#manual'),confirmed=$('#confirmed')
-  let instant='',hosted='',html='',request
+  const part=$('#part'),perCode=$('#perCode')
+  let instant='',hosted='',html='',request,parts=[]
   const active=()=>lighten.isConnected&&modal.open
   function explain(title,hint){
     $('#genTitle').textContent=title
@@ -589,13 +596,19 @@ function geniallyDialog(data){
   function update(){
     code.value=''
     const target=url.value.trim()?hosted:instant
+    part.disabled=Boolean(url.value.trim())
     link.hidden=!target&&manual.hidden
     if(!link.hidden)link.href=target||url.value.trim()
     info.textContent=''
     if(target){
       try{
         code.value=frameCode(target,data.title,$('#width').value,$('#height').value)
-        explain(t('Код готов','Code ready'),t('Скопируйте код и вставьте его в Genially как внешнее содержимое. После правок подготовьте код заново.','Copy the code and embed it as external content in Genially. Repeat after editing.'))
+        if(!hosted&&parts.length>1){
+          const current=parts[part.selectedIndex]
+          const count=current.last-current.first+1
+          explain(t('В этом коде страниц — ','Pages in this code — ')+count+t(' из ',' of ')+total,
+            t('Скопируйте каждую часть отдельно и вставьте на свой слайд Genially. Для всей книги на одном слайде используйте HTTPS.','Copy each part to its own Genially slide. Use HTTPS for the entire book on one slide.'))
+        }else explain(t('Код готов · все страницы — ','Code ready · all pages — ')+total,t('Проверьте книгу по ссылке, затем скопируйте код в Genially. Если код обрезается, используйте короткую ссылку HTTPS.','Check the book link, then copy the code into Genially. If truncated, use the short HTTPS link.'))
         info.textContent=t('Длина кода — ','Code length — ')+code.value.length+t(' знаков',' characters')
       }catch{
         explain(t('Проверьте размеры блока','Check dimensions'),t('Например, ширина 100% и высота 650.','For example, enter 100% for width and 650 for height.'))
@@ -603,30 +616,47 @@ function geniallyDialog(data){
     }
     if(!target&&lighten.hidden){
       if(url.value.trim())explain(t('Проверьте ссылку','Check your link'),t('Копирование станет доступно после проверки адреса.','Check the URL to enable copying.'))
-      else explain(t('Книга не помещается в ссылку','Book too large for a link'),t('Сжатый HTML готов. Загрузите его на сайт и проверьте адрес ниже. После проверки можно скопировать код.','Upload the optimized HTML to your site and check its URL below to enable copying.'))
+      else explain(t('Не помещается страница ','Page too large — ')+parts[part.selectedIndex].first,t('Сократите аудио или уменьшите иллюстрации на ней. Для всей книги без изменений скачайте сжатый HTML и разместите на сайте.','Shorten the audio or reduce images on this page. To keep the whole book, download and host the optimized HTML.'))
     }
     copy.disabled=$('#codeBox').hidden=!code.value
   }
   $('#width').oninput=$('#height').oninput=()=>{if(hosted||instant&&!url.value.trim())update()}
+  part.onchange=()=>{
+    instant=parts[part.selectedIndex].url
+    hosting.open=!instant
+    update()
+  }
+  perCode.onchange=()=>{
+    url.value=''
+    instant=''
+    $('#estimates').hidden=lighten.hidden=false
+    hosting.hidden=$('#partBox').hidden=$('#partWarning').hidden=true
+    url.oninput()
+    explain(t('Подготовьте книгу','Prepare your book'),capacity)
+  }
   lighten.onclick=async()=>{
-    lighten.disabled=true
+    perCode.disabled=lighten.disabled=true
     info.textContent=t('Сжимаю книгу…','Compressing book…')
     try{
-      const result=await prepareGenially(data)
+      const stages={compress:t('Сжимаю страницы','Compressing pages'),reduce:t('Дополнительно сжимаю','Reducing size'),split:t('Подбираю диапазоны','Grouping pages')}
+      const result=await prepareGenially(data,Number(perCode.value)||Infinity,(i,stage)=>{
+        if(!active())throw Error('closed')
+        info.textContent=stages[stage]+' · '+i+' / '+total
+      })
       if(!active())return
-      instant=result.url
-      html=result.html
-      lighten.hidden=true
+      parts=result.parts
+      part.innerHTML=options(parts.map(({first,last,url},i)=>[i,
+        (i+1)+' / '+parts.length+' · '+t('стр. ','pp. ')+first+(first===last?'':'–'+last)+(url?'':t(' · нужен HTTPS',' · needs hosting'))]),0)
+      $('#partBox').hidden=parts.length<2
+      const large=parts.filter(p=>!p.url).map(p=>p.first)
+      $('#partWarning').hidden=!large.length||parts.length===1
+      $('#partWarning').textContent=t('Без размещения на сайте не поместятся страницы ','Pages requiring hosting ')+large.join(', ')
+      $('#estimates').hidden=lighten.hidden=true
       hosting.hidden=false
-      if(!instant){
-        hosting.open=true
-        $('#sizeInfo').textContent=file+' · '+kb(html)
-      }
-      update()
+      part.onchange()
     }catch{
-      lighten.disabled=false
-      info.textContent=t('Не удалось подготовить книгу. Попробуйте ещё раз.','Could not prepare book. Try again.')
-    }
+      if(active())info.textContent=t('Не удалось подготовить книгу. Попробуйте ещё раз.','Could not prepare book. Try again.')
+    }finally{perCode.disabled=lighten.disabled=false}
   }
   save.onclick=async()=>{
     save.disabled=true

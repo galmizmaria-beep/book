@@ -452,11 +452,13 @@ test('changing a hosted URL discards pending verification',async()=>{
 })
 
 test('large public book never suggests or copies a nonexistent hosted URL',async()=>{
-  evaluate("replaceProject(project('Big',[page('Page','<p>'+'x'.repeat(260000)+'</p>')]))")
+  const tooLarge=require('node:crypto').randomBytes(195000).toString('base64')
+  evaluate("text=>replaceProject(project('Big',[page('Page',text)]))")(tooLarge)
   click('gen')
   await $('[data-action=lighten]').onclick()
   assert.ok($('#hosting').open)
-  assert.match($('#sizeInfo').textContent,/book-.*\.html/)
+  assert.match($('#genTitle').textContent,/страница 1/)
+  assert.ok(!$('[data-action=compress]').disabled)
   assert.equal($('#url').value,'')
   assert.equal($('#code').value,'')
   assert.ok($('#link').hidden)
@@ -540,4 +542,92 @@ test('audio compression encodes MP3, keeps smaller originals and never mutates t
     assert.match(opened.pages[0].notes[0].audio,/^data:audio\/mpeg;/)
     assert.equal(data.pages[0].notes[0].audio,raw)
   }finally{delete w.OfflineAudioContext}
+})
+
+test('PDF pages are resized for the embed, with text, public notes and original project intact',async()=>{
+  const canvas=require('@napi-rs/canvas')
+  const create=w.document.createElement.bind(w.document),Image=w.Image
+  w.Image=canvas.Image
+  w.document.createElement=(name,...args)=>name==='canvas'?canvas.createCanvas(1,1):create(name,...args)
+  try{
+    const c=canvas.createCanvas(1150,1660),ctx=c.getContext('2d')
+    ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height)
+    ctx.font='34px Arial';ctx.fillStyle='black'
+    const runs=[]
+    for(let i=0;i<24;i++){
+      const str='Page one — '+i+' '+require('node:crypto').randomBytes(12).toString('hex')
+      ctx.fillText(str,30,66+i*59)
+      runs.push({str,x:2.61372,y:i*3.55,width:75,size:3.1})
+    }
+    const original=c.toDataURL('image/jpeg',.9)
+    const page=evaluate("page('PDF')")
+    Object.assign(page,{image:original,ratio:c.width/c.height,runs})
+    page.notes=[{id:'one',public:true,text:'Visible',markerPos:{x:50,y:60}},{id:'private',public:false,text:'Hidden'}]
+    const book=evaluate("p=>published(project('PDF',[p]))")(page)
+    assert.equal(evaluate('portableLink')(book),'')
+    const result=await evaluate('prepareGenially')(book)
+    assert.equal(result.parts.length,1)
+    const url=new URL(result.url)
+    assert.match(url.hash,/^#v2\./)
+    const opened=evaluate('decodeLink')(url.hash)
+    const p=opened.pages[0]
+    const player=new JSDOM(file('player.html'),{url:url.href,runScripts:'dangerously',beforeParse:setup})
+    const doc=player.window.document
+    for(const script of [...doc.querySelectorAll('script[src]')]){
+      const tag=doc.createElement('script')
+      tag.textContent=file(script.getAttribute('src').split('?')[0])
+      doc.body.append(tag)
+    }
+    assert.equal(doc.querySelector('.pageImage').src,p.image)
+    assert.equal(doc.querySelector('.pdfText span').textContent,runs[0].str)
+    player.window.close()
+    assert.equal(p.runs.length,runs.length)
+    assert.equal(p.runs[0].str,runs[0].str)
+    assert.equal(p.runs[0].x,2.61)
+    assert.equal(p.notes.length,1)
+    assert.equal(p.notes[0].markerPos.y,60)
+    assert.ok(p.image.length<original.length)
+    assert.equal((await canvas.loadImage(p.image)).height,1024)
+    assert.equal(page.image,original)
+    assert.equal(page.runs[0].x,2.61372)
+    assert.throws(()=>evaluate('decodeLink')('#v2.'+'a'.repeat(240001)))
+    assert.throws(()=>evaluate('decodeLink')('#v1.'+'a'.repeat(14001)))
+  }finally{w.Image=Image;w.document.createElement=create}
+})
+
+test('automatic page ranges use actual payload size and copy each part separately',async()=>{
+  const pages=Array.from({length:5},(_,i)=>{
+    const p=evaluate('page')('P'+i)
+    p.image='data:image/webp;base64,'+require('node:crypto').randomBytes(70000).toString('base64')
+    p.ratio=.7;p.runs=[]
+    return p
+  })
+  const book=evaluate("pages=>project('Split',pages)")(pages)
+  book.toc=pages.map(p=>({title:p.title,target:p.id,depth:0}))
+  book.pages.splice(1,0,{...evaluate("page('Hidden')"),hidden:true})
+  evaluate('replaceProject')(book)
+  click('gen')
+  await $('[data-action=lighten]').onclick()
+  assert.equal($('#part').options.length,3)
+  assert.ok(!$('#partBox').hidden)
+  const ids=[]
+  for(let i=0;i<3;i++){
+    $('#part').selectedIndex=i;$('#part').onchange()
+    const frame=w.document.createElement('template')
+    frame.innerHTML=$('#code').value
+    const url=new URL(frame.content.querySelector('iframe').src)
+    assert.ok(url.hash.length<=240004)
+    const part=evaluate('decodeLink')(url.hash)
+    assert.equal(part.pages.length,i===2?1:2)
+    assert.equal(part.toc.length,part.pages.length)
+    ids.push(...part.pages.map(p=>p.id))
+    assert.ok(!$('[data-action=copy]').disabled)
+  }
+  assert.deepEqual(ids,book.pages.filter(p=>!p.hidden).map(p=>p.id))
+  $('#perCode').value='1'
+  $('#perCode').onchange()
+  assert.equal($('#code').value,'')
+  await $('[data-action=lighten]').onclick()
+  assert.equal($('#part').options.length,5)
+  click('close')
 })
