@@ -850,21 +850,44 @@ function reader(book, host) {
     place(original)
     if(!host)return
     button.classList.add('movable')
-    button.setAttribute('aria-description',t('Перетащите или двигайте стрелками. Нажмите для редактирования.','Drag or use arrow keys to move. Click to edit.'))
+    button.setAttribute('aria-description',t('Перетащите на другую страницу или двигайте стрелками. Нажмите для редактирования.','Drag to another page or use arrow keys. Click to edit.'))
     let drag,ignore=false
     function fromPoint(e){
-      const r=drag.rect
+      // Pointer capture stays on the original button, so determine the leaf geometrically.
+      const leaves=[leaf,...[...stage.querySelectorAll('.spread .leaf')].filter(el=>el!==leaf)]
+      const target=leaves.find(el=>{const r=el.getBoundingClientRect();return r.width&&r.height&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom})||leaf
+      const r=target===leaf?drag.rect:target.getBoundingClientRect()
       const x=100*(e.clientX-r.left-drag.dx)/r.width
       const y=100*(e.clientY-r.top-drag.dy)/r.height
-      return {x:+clamp(x,drag.padX).toFixed(2),y:+clamp(y,drag.padY).toFixed(2)}
+      const padX=Math.min(50,(drag.width/2+2)/r.width*100),padY=Math.min(50,(drag.height/2+2)/r.height*100)
+      return {target,pos:{x:+clamp(x,padX).toFixed(2),y:+clamp(y,padY).toFixed(2)}}
+    }
+    function clearGhost(){
+      drag?.ghost?.remove()
+      if(drag)drag.ghost=null
+      button.style.opacity=''
+      stage.querySelectorAll('[data-marker-drop]').forEach(el=>delete el.dataset.markerDrop)
+    }
+    function showGhost(target,pos){
+      if(target===leaf){clearGhost();place(pos);return}
+      if(!drag.ghost){
+        const ghost=button.cloneNode(true),css=getComputedStyle(button)
+        ghost.removeAttribute('id');ghost.setAttribute('aria-hidden','true');ghost.tabIndex=-1
+        Object.assign(ghost.style,{position:'fixed',margin:'0',padding:'0',width:drag.width+'px',height:drag.height+'px',minWidth:'0',minHeight:'0',border:css.border,borderRadius:css.borderRadius,background:css.background,color:css.color,display:'grid',placeItems:'center',boxShadow:'0 3px 8px #0005,0 0 0 4px #fffd',translate:'-50% -50%',transform:'none',pointerEvents:'none',zIndex:'10000',transition:'none'})
+        for(const child of ghost.querySelectorAll('svg,img'))Object.assign(child.style,{width:child.tagName.toLowerCase()==='img'?'100%':'63%',height:child.tagName.toLowerCase()==='img'?'100%':'63%',objectFit:'contain'})
+        document.body.append(ghost);drag.ghost=ghost
+      }
+      button.style.opacity='.28'
+      stage.querySelectorAll('[data-marker-drop]').forEach(el=>delete el.dataset.markerDrop)
+      target.dataset.markerDrop='true'
+      const r=target.getBoundingClientRect();Object.assign(drag.ghost.style,{left:(r.left+r.width*pos.x/100)+'px',top:(r.top+r.height*pos.y/100)+'px'})
     }
     button.onpointerdown=e=>{
       if(e.button!==0||drag||e.isPrimary===false)return
       const rect=leaf.getBoundingClientRect(),box=button.getBoundingClientRect()
       if(!rect.width||!rect.height)return
       ignore=false
-      drag={id:e.pointerId,x:e.clientX,y:e.clientY,rect,dx:e.clientX-box.left-box.width/2,dy:e.clientY-box.top-box.height/2,
-        padX:Math.min(50,(box.width/2+2)/rect.width*100),padY:Math.min(50,(box.height/2+2)/rect.height*100)}
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,rect,width:box.width,height:box.height,dx:e.clientX-box.left-box.width/2,dy:e.clientY-box.top-box.height/2}
       button.setPointerCapture?.(e.pointerId)
     }
     button.onpointermove=e=>{
@@ -872,20 +895,21 @@ function reader(book, host) {
       if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4)return
       drag.moved=true
       button.classList.add('moving')
-      place(fromPoint(e))
+      const {target,pos}=fromPoint(e);showGhost(target,pos)
     }
     button.onpointerup=e=>{
       if(!drag||drag.id!==e.pointerId)return
-      const pos=drag.moved?fromPoint(e):null
-      drag=null
+      const drop=drag.moved?fromPoint(e):null
+      clearGhost();drag=null
       button.classList.remove('moving')
-      if(!pos)return
+      if(!drop)return
       ignore=true
       e.preventDefault()
-      host.move(a,p,pos)
+      const targetPage=book.pages.find(pg=>pg.id===drop.target.dataset.page)||p
+      host.move(a,p,drop.pos,targetPage)
     }
     button.onpointercancel=button.onlostpointercapture=()=>{
-      if(drag){drag=null;place(original);button.classList.remove('moving')}
+      if(drag){clearGhost();drag=null;place(original);button.classList.remove('moving')}
     }
     button.addEventListener('click',e=>{
       if(ignore){ignore=false;e.preventDefault();e.stopImmediatePropagation()}

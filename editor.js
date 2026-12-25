@@ -157,8 +157,13 @@ function draw(){
 function preview(direction=0){
   $('#selection').hidden=true
   view=reader(b,{index,device,direction,go,pager,
-    move:(a,p,pos)=>change(()=>{
-      index=b.pages.indexOf(p)
+    move:(a,p,pos,target=p)=>change(()=>{
+      if(target!==p&&b.pages.includes(target)&&p.notes.includes(a)){
+        p.notes.splice(p.notes.indexOf(a),1);target.notes.push(a)
+        // The old region/offset describes the old page. Keep the quote text as context.
+        delete a.rect;delete a.offset
+      }else target=p
+      index=b.pages.indexOf(target)
       a.markerPos=pos
     }),
     moveBlock:(a,p,pos)=>change(()=>{index=b.pages.indexOf(p);Object.assign(a,pos)}),
@@ -170,9 +175,10 @@ function preview(direction=0){
   icons()
 }
 function pager(first,count){
+  for(const leaf of $$('#stage .spread .leaf'))leaf.dataset.editorActive=String(leaf.dataset.page===current().id)
   $('#pager').innerHTML=sq('contents','list',t('Оглавление','Contents'),'plain left')+
     sq('back','chevron-left',backLabel(),'',!first)+
-    `<div class="pageCount"><span>${count===2?t('Страницы','Pages'):t('Страница','Page')}</span><input id="jump" inputmode="numeric" aria-label="${goLabel()}" value="${count===2?(first+1)+'–'+(first+2):index+1}"> ${t('из','of')} ${b.pages.length}</div>`+
+    `<div class="pageCount"><span>${count===2?t('Выбрана','Selected')+' '+(index+1):t('Страница','Page')}</span><input id="jump" inputmode="numeric" aria-label="${goLabel()}" value="${count===2?(first+1)+'–'+(first+2):index+1}"> ${t('из','of')} ${b.pages.length}</div>`+
     sq('next','chevron-right',t('Вперёд','Next'),'',first+count>=b.pages.length)+
     (current().image?sq('area','scan',t('Выделить область','Select area'),'plain right'):btn('edit','square-pen',t('Править текст','Edit text'),'plain right'))
   const quick=$('#controls .quick')
@@ -230,7 +236,7 @@ function panel(){
   }
   if(tab===3||tab===4)out+=settings(tab)
   if(tab===5||tab===6){
-    out+=hint(t('Перетащите значок в нужное место на странице. Щелчок по значку открывает настройки.','Drag an icon to place it on the page. Click to edit.'))+
+    out+=hint(t('Выберите страницу щелчком. Значок можно перетащить в другую страницу разворота; щелчок по значку открывает настройки.','Click a page to select it. Drag an icon across the spread; click it to edit.'))+
       btn(tab===5?'note':'art','plus',tab===5?t('Добавить заметку','Add note'):t('Создать иллюстрацию','Create illustration'),'wide tint')
     if(tab===6)out+=btn('audio','headphones',t('Добавить аудио','Add audio'),'wide audioButton')+hint(t('MP3, WAV, M4A, OGG, AAC, FLAC, WebM. Аудио и картинки сжимаются при загрузке.', 'MP3, WAV, M4A, OGG, AAC, FLAC, WebM. Audio and images are compressed on upload.'))
     if(p.image)out+=btn('area','scan',t('Выделить область','Select area'),'wide')

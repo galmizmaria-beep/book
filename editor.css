@@ -386,3 +386,7 @@ dialog::backdrop{background:#2f45376b}
  #controls,#pager{min-height:47px;padding-block:6px}
 }
 @media(prefers-reduced-motion:reduce){button{transition:none}}
+
+/* Actively selected leaf and cross-spread drop target (editor only). */
+#stage .spread .leaf[data-editor-active=true]{outline:2px solid #347e64;outline-offset:-2px}
+#stage .spread .leaf[data-marker-drop=true]{outline:4px solid #e8ad43;outline-offset:-4px}
