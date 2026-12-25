@@ -201,3 +201,188 @@ html[lang=en] #modal.student:before{content:'Student view'}
 #code{resize:vertical;overflow-wrap:anywhere}
 #hosting button{white-space:normal}
 #manual{color:var(--green)}
+
+/* ─── КНИЖНАЯ МАСТЕРСКАЯ · рабочее пространство ───
+   Интерфейс обрамляет книгу, не изменяя её собственное оформление. */
+:root{
+ --green:#34766b;
+ --ink:#33413c;
+ --muted:#75817b;
+ --line:#e1e4dc;
+ --pale:#e2f1e8;
+ --paper:#fdfcf9;
+ --shadow:0 12px 36px #35473c12,0 1px 3px #344c3510;
+}
+html{min-height:100%}
+body {
+ min-width:320px;min-height:100dvh;
+ display:flex;flex-direction:column;
+ background:
+   radial-gradient(ellipse at 2% 4%,#e9dcc3 0%,transparent 42%),
+   radial-gradient(ellipse at 94% 7%,#dce8f0 0%,transparent 43%),
+   radial-gradient(ellipse at 83% 97%,#cee4d9 0%,transparent 44%),
+   linear-gradient(130deg,#f8f3e8 0%,#f2f4ed 48%,#e0eee8 100%);
+ background-attachment:fixed;
+ font-weight:650;
+}
+body:before{
+ content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;
+ opacity:.24;background-image:radial-gradient(#9fb0a4 .7px,transparent .7px);
+ background-size:20px 20px;mask-image:linear-gradient(180deg,#000 0%,transparent 90%)
+}
+header,#project,#workspace{padding-inline:clamp(12px,1.8vw,30px)}
+header{
+ min-height:67px;height:67px;flex-shrink:0;
+ background:linear-gradient(112deg,#fffdfaeb,#fdfcf8ed);
+ backdrop-filter:blur(14px);border-bottom:1px solid #dfe4dc;
+ box-shadow:0 4px 16px #2c42360c;
+}
+.brand{
+ gap:10px;font:800 clamp(16px,1.55vw,24px)/1.07 Nunito,Arial,sans-serif;
+ font-weight:850;letter-spacing:-.7px;color:#294a40;min-width:0;
+}
+.brand img{width:44px;height:44px;border-radius:12px;background:linear-gradient(140deg,#f6ead2,#dbe9d7);padding:3px;box-shadow:0 2px 6px #385d3922;object-fit:contain}
+button,.btn{border-radius:9px;border-color:#d6ded5;background:#fffefa;min-height:37px;gap:7px}
+button:hover:not(:disabled){background:#edf5ee;border-color:#b4cbbd;color:#2d7063}
+button.primary{background:linear-gradient(122deg,#34766b,#3e8979);border-color:#2d7263;color:#fff;box-shadow:0 3px 8px #2b756329}
+button.primary:hover:not(:disabled){background:linear-gradient(122deg,#255f56,#337267);color:#fff}
+button.tint,button.on{color:#346e5f;background:#e3f2e9;border-color:#c3dfce}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #70aa94;outline-offset:2px}
+#header .gen{border-color:#e3d8e8;background:#faf7fd;color:#6b5382}
+#header .gen svg{color:#9375b1}
+#header .test{border-color:#c4d9ce;color:#367467;background:#f4faf5}
+#header .file.plain{background:transparent}
+#header .sep{background:#dce1d8}
+#project{
+ height:57px;min-height:57px;flex-shrink:0;position:relative;
+}
+#project .projectName{font-size:clamp(16px,1.5vw,23px);font-weight:860;max-width:70%;color:#30463d}
+#saved{max-width:55%;font-size:12px;background:#ffffffa8;border:1px solid #d9e1d8;border-radius:20px;padding:5px 10px;overflow:hidden}
+#saved span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#saved svg{width:15px;height:15px;color:#548d71}
+main{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0}
+#workspace{grid-template-columns:clamp(328px,28vw,440px) minmax(0,1fr);gap:18px;flex:1;min-height:0;height:auto}
+aside,#preview{border:1px solid #dce5da;border-radius:16px;background:linear-gradient(150deg,#ffffffed,#fcfcf8f0);box-shadow:var(--shadow);min-width:0}
+#tabs{
+ padding:9px 10px;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;
+ background:linear-gradient(145deg,#f1f3e8,#eaf1ee);
+ border-bottom:1px solid #e0e6dc;flex-shrink:0
+}
+#tabs button{
+ min-height:55px;gap:4px;border-radius:9px;
+ font-size:clamp(9.5px,.82vw,12.5px);color:#62786e;
+}
+#tabs svg{width:20px;height:20px;color:#719487}
+#tabs button.on,#tabs button:hover{
+ color:#297361;background:#fff;border-color:#cadfd0;box-shadow:0 2px 6px #284f3010;
+}
+#tabs button.on svg{color:#3f8a75;fill:#d7eadd}
+#panel{
+ padding:15px clamp(14px,1.3vw,20px);min-height:0;
+ overflow-y:auto;overflow-x:hidden;scrollbar-color:#bbd1c5 transparent;overscroll-behavior:contain;
+}
+#panel>h2,#panel>.row:first-child{margin-bottom:13px}
+#panel h2{color:#304b40;font-size:21px}
+#panel h3{color:#395348}
+#panel button{max-width:100%}
+.drop{
+ min-height:clamp(124px,16vh,180px);color:#527c68;
+ border-color:#b6cfba;background:linear-gradient(140deg,#fbfcf4,#edf6ee);
+ border-radius:12px;
+}
+.drop svg{color:#4c9a7b;width:33px;height:33px}
+.drop:hover,.drop.over{background:linear-gradient(140deg,#edf9ec,#deefe3)}
+small,.hint{color:#74877c;font-size:12px}
+#panel hr{border-color:#e0e8df;margin:15px 0}
+.item{
+ border-color:#e1e9df;border-radius:10px;background:#fbfcf8;padding:9px;margin:7px 0;
+}
+.item.active,.selected-row{background:#eaf6ed!important;border-color:#b4d7bf!important}
+.thumb{background:#f9eed4;color:#a27e4e}
+.tocLine{border-color:#e5ebe2}
+.tocLine.active{background:#e3f0e7}
+#controls,#pager{padding:9px 15px;min-height:54px}
+#controls{border-bottom:1px solid #e0e7dd}
+#pager{border-top:1px solid #e0e7dd}
+.segments{background:#edf2ed;border-radius:9px;padding:3px}
+.segments button{min-height:30px;font-size:12px;color:#6d8279}
+.segments button.on{background:#fff;color:#317967;box-shadow:0 2px 5px #254a3518}
+.quick{border-color:#e0e7df;border-radius:10px}
+#stage{
+ min-width:0;min-height:0;border:0;
+ /* Настройки фона самой книги по-прежнему задаются только reader.js. */
+}
+label{gap:5px;font-weight:760;margin:9px 0;color:#43594e}
+input,textarea,select,.editable{
+ border-color:#d6e0d7;border-radius:8px;
+}
+input[type=color]{height:34px}
+dialog{background:linear-gradient(145deg,#fffefa,#f6faf3);border:1px solid #d8e4d7;border-radius:16px;box-shadow:0 20px 70px #24372f44}
+dialog::backdrop{background:#2f45376b}
+.genLead{background:#e9f4eb}
+#toast,#selection{background:#2a5547}
+#editorCopyright{
+ color:#78887c;font-size:11px;line-height:1.35;flex-shrink:0;min-height:29px;
+ display:flex;align-items:center;justify-content:center;text-align:center;padding:6px 12px;
+}
+.layoutBlocks{display:grid;min-width:0;gap:8px;margin:8px 0}
+.blockCard{
+ min-width:0;display:grid;gap:7px;border:1px solid #dce6da;border-radius:10px;padding:10px;
+ background:linear-gradient(130deg,#fefefa,#f0f7ef);margin:7px 0;overflow-wrap:anywhere;
+}
+.blockCard img{max-width:100%;max-height:160px;object-fit:contain;border-radius:7px}
+.blockCard textarea{min-height:65px}
+.blockCard .row{flex-wrap:wrap}
+.quizFields{display:grid;gap:7px;min-width:0;margin:8px 0}
+.quizFields input,.quizFields textarea,.quizFields select{min-width:0}
+.bulk-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:9px 0;padding:8px;border-radius:10px;background:#eaf2eb;border:1px solid #d6e4d8}
+.bulk-actions button{min-height:32px;font-size:12px;white-space:normal;line-height:1.25}
+.new-feature{background:#edf5ed;border:1px solid #d8e5d7;border-radius:10px;padding:9px;margin:8px 0}
+@media(min-width:851px) and (min-height:560px){
+ html,body{height:100%;overflow:hidden}
+ body{min-height:0}
+ #workspace{height:auto;min-height:0}
+}
+@media(max-width:1260px){
+ header{gap:5px}header button{padding-inline:9px;font-size:12px}
+ .brand{gap:7px}.brand img{width:39px;height:39px}
+ #workspace{grid-template-columns:328px minmax(0,1fr);gap:13px}
+ #tabs{padding:8px 6px;gap:3px}
+}
+@media(max-width:1090px){
+ #controls,#pager{padding:8px 10px}
+ .brand{font-size:18px}
+}
+@media(max-width:850px){
+ main{flex:1}
+ #workspace{height:max(420px,calc(100dvh - 154px));flex:1}
+ header{height:58px;min-height:58px}
+ #project{height:52px;min-height:52px}
+ #preview{width:100%}
+ aside.open{top:64px;bottom:10px;background:#fffdf9}
+ .brand{font-size:16px;max-width:216px}
+ #editorCopyright{font-size:10px}
+}
+@media(max-width:620px){
+ header,#workspace,#project{padding-inline:8px}
+ header{min-height:0;height:auto;padding-block:8px;gap:4px}
+ .brand{max-width:none;justify-content:center;width:100%;font-size:16px}
+ .brand img{width:31px;height:31px}
+ #header button{padding:0;min-height:32px;width:33px}
+ #project{height:48px;min-height:48px}
+ #workspace{height:max(360px,calc(100dvh - 172px));flex:1}
+ #controls,#pager{padding:6px;min-height:47px;gap:4px}
+ #saved{padding:4px 6px}
+ #saved svg{width:14px;height:14px}
+ #panel{padding:13px}
+ #editorCopyright{min-height:28px;padding-block:5px}
+}
+@media(min-width:851px) and (max-height:680px){
+ header{height:58px;min-height:58px}
+ #project{height:47px;min-height:47px}
+ #tabs{padding-block:5px}
+ #tabs button{min-height:43px;gap:2px}
+ #tabs svg{width:17px;height:17px}
+ #panel{padding-block:10px}
+ #controls,#pager{min-height:47px;padding-block:6px}
+}
+@media(prefers-reduced-motion:reduce){button{transition:none}}

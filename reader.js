@@ -27,6 +27,14 @@ function reader(book, host) {
   .leaf mark{background:var(--mark);color:inherit;border-radius:3px;cursor:pointer}
   .leaf .marker{--pin:clamp(24px,9cqw,42px);--edge:calc(var(--pin)/2 + 2px);position:absolute;z-index:7;min-height:0;min-width:0;padding:0;width:var(--pin);height:var(--pin);left:clamp(var(--edge),var(--pin-x),100% - var(--edge));top:clamp(var(--edge),var(--pin-y),100% - var(--edge));display:grid;place-items:center;cursor:pointer;translate:-50% -50%;border-radius:50%;border:2px solid #fff9e8;background:var(--note);color:white;box-shadow:0 2px 4px #3122054d;user-select:none;-webkit-touch-callout:none}
   .leaf .marker svg{width:63%;height:63%;pointer-events:none}
+  .leaf .marker img{width:100%;height:100%;object-fit:contain;pointer-events:none;border-radius:inherit}
+  .leaf .marker[data-kind=quiz]{background:#b96b16}
+  .leaf .pageOverlay{position:absolute;z-index:3;min-width:0;min-height:0;box-sizing:border-box;overflow:hidden;font-family:inherit;color:inherit}
+  .leaf .pageOverlay.textBlock{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;line-height:1.35;scrollbar-width:thin}
+  .leaf .pageOverlay.imageBlock img{display:block;width:100%;height:100%;object-fit:contain;user-select:none;pointer-events:none}
+  .leaf .pageOverlay.movableBlock{outline:1px dashed #aa7a38;outline-offset:1px;cursor:grab;touch-action:none;user-select:none;z-index:5}
+  .leaf .pageOverlay.movableBlock:focus-visible,.leaf .pageOverlay.moving{outline:2px solid #d99035;cursor:grabbing;z-index:6}
+
   .leaf .marker[data-kind=photo]{background:#0b847f}
   .leaf .marker[data-kind=audio]{background:#8051c1}
   .leaf .marker.movable{touch-action:none;cursor:grab}
@@ -49,7 +57,7 @@ function reader(book, host) {
     grid:'M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18',
     photo:'M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M15 8a1 1 0 1 0 .1 0',
     audio:'M3 15v-3a9 9 0 0 1 18 0v3M3 13h4v7H4q-1 0-1-2zM21 13h-4v7h3q1 0 1-2z',
-    note:'M3 4h18v13H10l-6 4v-4H3zM7 9h10M7 13h6',
+    note:'M3 4h18v13H10l-6 4v-4H3zM7 9h10M7 13h6',quiz:'M5 3h14v18H5zM9 8a3 3 0 1 1 5 2c-2 1-2 2-2 3M12 17h.1',download:'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4',
     back:'M15 6l-6 6 6 6',forward:'M9 6l6 6-6 6',close:'M6 6l12 12M6 18 18 6',
     undo:'M9 5 3 11l6 6M3 11h11q7 0 7 8',erase:'M3 14 14 3l7 7-10 11H9zM8 9l7 7M11 21h10',
     clear:'M3 6h18M6 6l1 15h10l1-15M10 3h4',check:'M4 12l5 5L20 6',
@@ -57,17 +65,24 @@ function reader(book, host) {
   }
   const glyph=key=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`
   const tool=(id,key,name,short=false)=>`<button type="button" id="${id}" title="${name}" aria-label="${name}">${glyph(key)}${short?'':'<span>'+name+'</span>'}</button>`
-  const labels={photo:t('Иллюстрация','Illustration'),audio:t('Аудио','Audio'),note:t('Заметка','Note')}
+  const labels={photo:t('Иллюстрация','Illustration'),audio:t('Аудио','Audio'),note:t('Заметка','Note'),quiz:t('Задание','Exercise')}
   const notebook=t('Черновик','Notebook'),tocTitle=t('Оглавление','Contents')
   const pencil=t('Карандаш','Pencil'),edit=t('Текст','Text'),done=t('Готово','Done')
   const colors=['#204fbd','#e04636','#27804c','#a43baf','#202724']
   let writing=false, ink=colors[0], rubber=false, editMode=false, padMode='ruled',padTool='type'
   const pages=book.pages
+  const pageOffset=Number.isInteger(Number(book.pageOffset))?Math.max(0,Number(book.pageOffset)):0
+  const pageNumber=i=>pageOffset+i+1
+  const clamp=(n,min,max,def=min)=>Number.isFinite(Number(n))?Math.max(min,Math.min(max,Number(n))):def
+  const safeImage=v=>typeof v==='string'&&/^data:image\/(?:png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=\s]+$/i.test(v)?v:''
+  const color=v=>typeof v==='string'&&/^#[a-f0-9]{6}$/i.test(v)?v:''
+  const pageRatio=p=>clamp(p.style?.pageRatio||((book.design?.pageRatio&&book.design.pageRatio!==.72)?book.design.pageRatio:p.ratio)||book.design?.pageRatio||.72,.1,10,.72)
+  let introOpen=student&&book.intro?.enabled===true
   // Keep an old learner draft from replacing a newly edited teacher text.
   let edition=0
   for(const p of pages)for(const ch of p.html)edition=(Math.imul(edition,31)+ch.charCodeAt(0))|0
   const storageKey='workshop.learner.2.'+pages[0].id+'.'+edition+'.'+book.title
-  let work={lines:{},text:{},pads:{ruled:'',squared:''}}
+  let work={lines:{},text:{},pads:{ruled:'',squared:''},quizzes:{}}
   let saveTimer
   function saveWork(){
     clearTimeout(saveTimer)
@@ -168,8 +183,7 @@ function reader(book, host) {
   }
   let lastSource
   function stopMedia(){
-    const audio=$('#sideBody audio')
-    if(audio&&!audio.paused)audio.pause()
+    for(const audio of document.querySelectorAll('#sideBody audio'))if(!audio.paused)audio.pause()
     for(const pin of stage.querySelectorAll('.marker[aria-pressed=true]'))pin.setAttribute('aria-pressed','false')
   }
   function closePanel(){
@@ -224,10 +238,62 @@ function reader(book, host) {
     field.oninput=()=>{work.text[key]=field.value;saveWork()}
     field.focus({preventScroll:true})
   }
+  function saveNotebook(){
+    const esc=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
+    const body=['ruled','squared'].map(mode=>{
+      const lines=(work.lines['pad:'+mode]||[]).map(line=>{
+        const pts=(Array.isArray(line.pts)?line.pts:[]).filter(p=>/^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/.test(p)).join(' ')
+        return '<polyline fill="none" stroke="'+(colors.includes(line.color)?line.color:colors[0])+'" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="'+pts+'"/>'
+      }).join('')
+      return '<section><h2>'+esc(mode==='ruled'?t('В линейку','Lines'):t('В клетку','Grid'))+'</h2><div class="paper '+mode+'"><div class="words">'+esc(work.pads[mode])+'</div><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">'+lines+'</svg></div></section>'
+    }).join('')
+    const responses=[]
+    for(const [i,page]of pages.entries())for(const a of page.notes||[]){
+      if(!a.quiz||a.public===false)continue
+      const q=a.quiz,answer=work.quizzes[quizKey(a,page)]
+      if(!answer)continue
+      let entered=''
+      if(['single','multiple','highlight'].includes(q.type)){
+        const labels=q.type==='highlight'?q.segments:q.options
+        entered=(Array.isArray(answer.selected)?answer.selected:[]).map(n=>labels?.[n]||'').filter(Boolean).join('; ')
+      }else if(['cloze','match','group'].includes(q.type)){
+        const prompts=q.type==='cloze'?q.prompts:q.pairs?.map(p=>p.left)
+        entered=(Array.isArray(prompts)?prompts:[]).map((prompt,n)=>answer.values?.[n]?prompt+' → '+answer.values[n]:'').filter(Boolean).join('\n')
+      }else if(q.type==='order'){
+        if(answer.checked||answer.touched)entered=(Array.isArray(answer.order)?answer.order:[]).map(n=>q.items?.[n]||'').filter(Boolean).join(' → ')
+      }else entered=String(answer.answer??'')
+      if(!entered.trim()&&!answer.checked)continue
+      const status=q.type==='open'?(answer.checked&&answer.saved?t('Сохранено, проверяет учитель','Saved, teacher review'):t('Черновик ответа','Draft response')):answer.checked?(answer.correct?t('Верно','Correct'):t('Нужна доработка','Needs review')):t('Не проверено','Unchecked')
+      responses.push('<article><h3>'+esc(t('Страница','Page')+' '+pageNumber(i)+' · '+page.title)+'</h3><p><strong>'+esc(q.question)+'</strong></p><div class="response">'+esc(entered||t('Нет ответа','No answer'))+'</div><p>'+esc(status)+'</p></article>')
+    }
+    const quizExport=responses.length?'<section><h2>'+esc(t('Ответы на задания','Exercise responses'))+'</h2>'+responses.join('')+'</section>':''
+    const html='<!doctype html><html lang="'+(en?'en':'ru')+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(notebook)+' · '+esc(book.title)+'</title><style>*{box-sizing:border-box}body{max-width:900px;margin:20px auto;padding:10px;font:18px/1.5 Georgia,serif;color:#233f34}section{break-inside:avoid;margin:20px 0}.paper{position:relative;min-height:420px;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #b6d3ec;border-radius:6px;padding:4px 12px;line-height:28px;background-image:repeating-linear-gradient(white 0 27px,#b6d3ec 27px 28px)}.paper.squared{background-image:linear-gradient(#b6d3ec 1px,transparent 1px),linear-gradient(90deg,#b6d3ec 1px,transparent 1px);background-size:28px 28px}.words{position:relative;white-space:pre-wrap;min-height:410px}.paper svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.response{white-space:pre-wrap;overflow-wrap:anywhere;border-left:3px solid #d5b970;padding:8px 12px;background:#fff9e6}article{border:1px solid #d5dac8;border-radius:8px;padding:12px;margin:12px 0;break-inside:avoid}article h3{margin:0;color:#41654e}</style><h1>'+esc(notebook)+' · '+esc(book.title)+'</h1>'+body+quizExport
+    try{
+      const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}))
+      const a=document.createElement('a');a.href=url;a.download=(notebook+' — '+book.title).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,145)+'.html';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000)
+      $('#padStatus').textContent=t('Файл черновика подготовлен.','Notebook file prepared.')
+    }catch{$('#padStatus').textContent=t('Скачивание недоступно в этом окне. Открой книгу в браузере.','Downloads are unavailable here. Open the book in a browser.')}
+  }
   function openPad(){
     const body=sidePanel(notebook,'pad',$('#notebook'))
     body.innerHTML=`<div class="padOptions">${tool('ruled','pad',t('В линейку','Lines'))}${tool('squared','grid',t('В клетку','Grid'))}${tool('type','text',t('Печатать','Type'))}${tool('sketch','pencil',pencil)}</div>${inkBar('pad')}<div class="padPaper"><textarea spellcheck="false" aria-label="${notebook}" placeholder="${t('Запиши свои мысли…','Write your ideas…')}"></textarea></div>`
     const paper=$('.padPaper'),input=paper.querySelector('textarea')
+    const actions=node(body,'div','sideActions padActions')
+    const save=node(actions,'button','',t('Скачать черновик','Download notebook'));save.id='padDownload';save.onclick=saveNotebook
+    const reset=node(actions,'button','',t('Очистить черновик','Clear notebook'));reset.id='padReset'
+    const status=node(body,'div','');status.id='padStatus';status.setAttribute('role','status')
+    const confirm=node(body,'div','padConfirm');confirm.hidden=true
+    node(confirm,'p','',t('Удалить текст и рисунки на обеих страницах черновика?','Delete text and drawings from both notebook pages?'))
+    const choices=node(confirm,'div','sideActions')
+    node(choices,'button','',t('Отмена','Cancel')).onclick=()=>confirm.hidden=true
+    const accept=node(choices,'button','apply',t('Очистить','Clear'));accept.id='padResetConfirm'
+    reset.onclick=()=>{confirm.hidden=false;confirm.scrollIntoView?.({block:'nearest'})}
+    accept.onclick=()=>{
+      work.pads={ruled:'',squared:''};delete work.lines['pad:ruled'];delete work.lines['pad:squared']
+      for(let i=history.length-1;i>=0;i--)if(history[i].id.startsWith('pad:'))history.splice(i,1)
+      confirm.hidden=true;status.textContent=t('Черновик очищен.','Notebook cleared.');saveWork();update()
+    }
+
     function update(){
       for(const k of ['ruled','squared','type','sketch'])$('#'+k).classList.toggle('active',k===padMode||k===padTool)
       paper.className='padPaper '+padMode+(padTool==='sketch'?' drawingOn':'')
@@ -256,7 +322,7 @@ function reader(book, host) {
       node(row,'span','emblem').innerHTML=glyph('leaf')
       node(row,'span','chapterName',ch.title)
       node(row,'span','dots')
-      node(row,'span','number',index+1)
+      node(row,'span','number',pageNumber(index))
       row.dataset.index=index
       row.onclick=()=>{closePanel();go(index)}
     }
@@ -264,7 +330,7 @@ function reader(book, host) {
   if(student){
     try{
       const data=JSON.parse(localStorage.getItem(storageKey))
-      if(data?.lines&&data.text&&data.pads)work=data
+      if(data?.lines&&data.text&&data.pads)work={...data,quizzes:data.quizzes&&typeof data.quizzes==='object'?data.quizzes:{}}
     }catch{}
     window.addEventListener('pagehide',()=>{try{localStorage.setItem(storageKey,JSON.stringify(work))}catch{}})
     document.title=book.title
@@ -322,6 +388,36 @@ function reader(book, host) {
     #sidePanel.pad .sideHead,#sidePanel.audio .sideHead{background:#eee7ff;color:#583b82}
     #sidePanel.photo .sideHead{background:#d7f0eb;color:#146558}
     #sidePanel.note .sideHead{background:#fff0c8;color:#754325}
+    #sidePanel.quiz .sideHead{background:#f8e6bf;color:#714319}
+    .quizCard{display:flex;flex-direction:column;gap:12px;padding:11px;border:1px solid #e8dfc7;background:#fffefa;border-radius:12px}
+    .quizQuestion{font:700 clamp(16px,5.1cqw,22px)/1.4 Georgia,serif;white-space:pre-wrap;margin:0;overflow-wrap:anywhere}
+    .quizOptions{display:flex;flex-direction:column;gap:8px}
+    .quizChoice{display:flex;align-items:flex-start;gap:9px;padding:8px;border:1px solid #ddd7bf;border-radius:9px;background:#fffcf1;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer}
+    .quizChoice input{width:16px;height:16px;flex-shrink:0;margin-top:3px;accent-color:var(--accent)}
+    .quizField{display:flex;flex-direction:column;gap:5px;font-weight:650;overflow-wrap:anywhere;white-space:pre-wrap}
+    .quizField input,.quizField select,.quizField textarea{width:100%;max-width:100%;border:1px solid #d6cfb8;background:#fffdf7;border-radius:9px;padding:9px;color:#233f34}
+    .quizField textarea{min-height:90px;resize:vertical;white-space:pre-wrap}
+    .quizField input:focus,.quizField select:focus,.quizField textarea:focus{outline:2px solid #a68a45;outline-offset:1px}
+    .quizSegments{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px}
+    .quizSegment{font:17px/1.45 Georgia,serif;padding:5px 8px;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;min-height:32px}
+    .quizSegment[aria-pressed=true]{background:#f8e1a3;color:#4f3514;border-color:#c49a4b}
+    .quizOrder{display:flex;flex-direction:column;gap:6px}
+    .quizOrderRow{display:flex;align-items:center;gap:6px;padding:7px;border:1px solid #e2dbc7;border-radius:9px;background:#fffbed}
+    .quizOrderRow span{flex:1;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+    .quizOrderRow button{min-height:28px;padding:3px 8px;border-radius:7px;flex-shrink:0}
+    .quizFeedback{font-weight:750;color:#755326;white-space:pre-wrap;overflow-wrap:anywhere}
+    .quizFeedback.correct{color:#24623a}.quizFeedback.wrong{color:#a12739}
+    .quizExplanation{padding:9px;border-left:3px solid #d7bc73;background:#ffefbe;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere}
+    .padConfirm{border:1px solid #d7cdb5;background:#fff3d4;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
+    .padActions{justify-content:center}.padActions button{font-size:13px;min-height:32px;padding:6px 9px}
+    #padStatus{font-size:12px;color:#466d4a;text-align:center}
+    #bookIntro{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;overflow:auto;padding:14px;background:#24453aef}
+    .introCard{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;max-width:min(760px,100%);max-height:100%;overflow:auto;background:#fffdf5;border-radius:18px;padding:clamp(15px,4vw,36px);box-shadow:0 12px 45px #182a1f77;text-align:center}
+    .introCard h1{font:700 clamp(22px,6vw,46px)/1.15 Georgia,serif;margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+    .introCard p{font:17px/1.45 Georgia,serif;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+    .introCard img{max-width:100%;max-height:44dvh;object-fit:contain}
+    .introCard button{background:var(--accent,#386d42);color:var(--contrast,white);min-width:min(180px,100%);font-size:18px}
+
     #sideBody{display:flex;flex:1;flex-direction:column;overflow:auto;min-height:0;overflow-wrap:anywhere;padding:clamp(10px,4cqw,24px);gap:12px;scrollbar-width:thin}
     #sideBody>*{flex-shrink:0;min-width:0}
     #sideBody p,#sideBody blockquote{margin:0;white-space:pre-wrap;line-height:1.55}
@@ -373,11 +469,24 @@ function reader(book, host) {
       ${inkBar('page')}
       <div class="readerFoot">
         <b></b>
-        <nav>${tool('back','back',t('Назад','Back'),true)}<input id="jump" inputmode="numeric" aria-label="${t('Страница','Page')}"> / ${pages.length}<div id="progress"><div></div></div>${tool('forward','forward',t('Далее','Next'),true)}</nav>
+        <nav>${tool('back','back',t('Назад','Back'),true)}<input id="jump" inputmode="numeric" aria-label="${t('Страница','Page')}"> / ${pageOffset+pages.length}<div id="progress"><div></div></div>${tool('forward','forward',t('Далее','Next'),true)}</nav>
         <div id="tools">${tool('contents','contents',tocTitle)}${tool('pencil','pencil',pencil)}${tool('editMode','text',edit)}${tool('notebook','pad',notebook)}</div>
       </div>
       <div id="saveHint" role="status"></div>`)
     $('.readerFoot b').textContent=book.title
+    if(introOpen){
+      const cover=node(document.body,'section','');cover.id='bookIntro';cover.setAttribute('role','dialog');cover.setAttribute('aria-modal','true')
+      const card=node(cover,'div','introCard')
+      const pic=safeImage(book.intro.image);if(pic){const image=node(card,'img','');image.src=pic;image.alt=''}
+      const title=node(card,'h1','',book.intro.title||book.title);title.id='introTitle';cover.setAttribute('aria-labelledby',title.id)
+      if(book.intro.description)node(card,'p','',book.intro.description)
+      const start=node(card,'button','',book.intro.button||t('Читать','Read'));start.id='introStart'
+      const behind=[...document.body.children].filter(x=>x!==cover)
+      for(const el of behind)el.inert=true
+      start.onclick=()=>{introOpen=false;cover.remove();for(const el of behind)el.inert=false;$('#forward').focus({preventScroll:true});render()}
+      start.focus({preventScroll:true})
+    }
+
     $('#close').onclick=closePanel
     $('#contents').onclick=()=>togglePanel('contents',contents)
     $('#notebook').onclick=()=>togglePanel('pad',openPad)
@@ -408,7 +517,7 @@ function reader(book, host) {
   style.id='reader-css'
   if(!$('#reader-css'))document.head.append(style)
   const stage=$('#stage')
-  let current=host?.index||0, first=0, count=1
+  let current=host?.index||0, first=0, count=1,lastAutoPage=''
   function node(parent,tag,cls,content){
     const elem=document.createElement(tag)
     elem.className=cls
@@ -416,22 +525,177 @@ function reader(book, host) {
     parent.append(elem)
     return elem
   }
-  function show(a,p){
+  function quizKey(a,p){
+    let h=0
+    for(const ch of JSON.stringify(a.quiz))h=(Math.imul(h,31)+ch.charCodeAt(0))|0
+    return p.id+':'+a.id+':'+h
+  }
+  function shuffled(items){
+    const out=items.slice()
+    for(let i=out.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[out[i],out[j]]=[out[j],out[i]]}
+    return out
+  }
+  function renderQuiz(panel,a,p){
+    const q=a.quiz,key=quizKey(a,p),type=q.type
+    const types=['single','multiple','text','cloze','match','group','order','highlight','correction','open','listening']
+    if(!types.includes(type))return
+    const arr=v=>Array.isArray(v)?v:[]
+    const norm=v=>String(v??'').normalize('NFC').trim().toLowerCase().replace(/\s+/gu,' ')
+    const alternatives=v=>String(v??'').split('|').map(x=>norm(x)).filter(Boolean)
+    const matches=(value,expected)=>!!norm(value)&&expected.some(x=>alternatives(x).includes(norm(value)))
+    const same=(x,y)=>x.length===y.length&&x.every((v,i)=>v===y[i])
+    const selected=x=>[...new Set(arr(x).filter(Number.isInteger))].sort((a,b)=>a-b)
+    const nonempty=x=>typeof x==='string'&&x.trim().length>0
+    const choiceItems=type==='highlight'?arr(q.segments):arr(q.options)
+    const target=selected(q.correct)
+    const pairs=arr(q.pairs)
+    const prompts=arr(q.prompts)
+    const items=arr(q.items)
+    const accepted=arr(q.answers)
+    let valid=nonempty(q.question)
+    if(['single','multiple','highlight'].includes(type))valid=valid&&choiceItems.length>=1&&choiceItems.every(nonempty)&&target.length>=1&&target.every(x=>x>=0&&x<choiceItems.length)&&(type!=='single'||target.length===1)
+    if(['text','correction','listening'].includes(type))valid=valid&&accepted.some(nonempty)&&(type!=='listening'||!!a.audio)
+    if(type==='cloze')valid=valid&&prompts.length>0&&prompts.length===accepted.length&&prompts.every(nonempty)&&accepted.every(nonempty)
+    if(type==='match'||type==='group')valid=valid&&pairs.length>0&&pairs.every(r=>nonempty(r?.left)&&nonempty(r?.right))
+    if(type==='order')valid=valid&&items.length>1&&items.every(nonempty)
+    const blank=()=>({selected:[],answer:'',values:[],order:[],right:[],checked:false,correct:false})
+    let state=work.quizzes[key]&&typeof work.quizzes[key]==='object'?work.quizzes[key]:blank()
+    work.quizzes[key]=state
+    state.selected=selected(state.selected);state.values=arr(state.values).map(String)
+    state.answer=String(state.answer??'')
+    if(type==='order'){
+      const all=items.map((_,i)=>i),existing=arr(state.order)
+      if(!same(selected(existing),all)||existing.length!==all.length){
+        state.order=shuffled(all)
+        if(same(state.order,all)&&all.length>1)state.order.push(state.order.shift())
+      }
+    }
+    if(['match','group'].includes(type)){
+      const rights=[...new Set(pairs.map(r=>String(r.right)))],old=arr(state.right)
+      if(old.length!==rights.length||!rights.every(x=>old.includes(x)))state.right=shuffled(rights)
+    }
+    const card=node(panel,'div','quizCard')
+    node(card,'h3','quizQuestion',q.question||t('Задание','Exercise'))
+    const fields=node(card,'div','quizOptions');fields.id='quizFields'
+    let refreshOrder
+    function changed(){
+      state.checked=false;state.correct=false;state.touched=true
+      updateFeedback();saveWork()
+    }
+    function rebuildChoices(){
+      if(type==='single'||type==='multiple'){
+        for(const [i,label]of choiceItems.entries()){
+          const row=node(fields,'label','quizChoice'),input=node(row,'input','')
+          input.type=type==='single'?'radio':'checkbox';input.name='quiz-choice';input.value=String(i)
+          input.checked=state.selected.includes(i);input.disabled=!valid;node(row,'span','',label)
+          input.onchange=()=>{
+            if(type==='single')state.selected=[i]
+            else state.selected=input.checked?[...new Set([...state.selected,i])]:state.selected.filter(x=>x!==i)
+            changed()
+          }
+        }
+      }else if(type==='highlight'){
+        fields.className='quizSegments'
+        for(const [i,label]of choiceItems.entries()){
+          const btn=node(fields,'button','quizSegment',label);btn.type='button';btn.dataset.index=String(i);btn.disabled=!valid
+          btn.setAttribute('aria-pressed',String(state.selected.includes(i)))
+          btn.onclick=()=>{state.selected=state.selected.includes(i)?state.selected.filter(x=>x!==i):[...state.selected,i];btn.setAttribute('aria-pressed',String(state.selected.includes(i)));changed()}
+        }
+      }else if(['text','correction','open','listening'].includes(type)){
+        const row=node(fields,'label','quizField',t('Твой ответ','Your answer'))
+        const field=node(row,type==='correction'||type==='open'?'textarea':'input','');field.id='quizText';field.setAttribute('aria-label',t('Твой ответ','Your answer'))
+        field.placeholder=t('Запиши ответ…','Write your answer…');field.value=state.answer;field.disabled=!valid
+        field.oninput=()=>{state.answer=field.value;changed()}
+      }else if(type==='cloze'){
+        prompts.forEach((prompt,i)=>{
+          const row=node(fields,'label','quizField',prompt),input=node(row,'input','');input.dataset.index=String(i);input.placeholder=t('Вставь пропуск…','Fill the blank…');input.value=state.values[i]||'';input.disabled=!valid
+          input.oninput=()=>{state.values[i]=input.value;changed()}
+        })
+      }else if(type==='match'||type==='group'){
+        pairs.forEach((pair,i)=>{
+          const row=node(fields,'label','quizField',pair.left),input=node(row,'select','');input.dataset.index=String(i);input.disabled=!valid
+          const blank=node(input,'option','',t('Выбери…','Choose…'));blank.value=''
+          for(const r of state.right){const opt=node(input,'option','',r);opt.value=r}
+          input.value=state.values[i]||'';input.onchange=()=>{state.values[i]=input.value;changed()}
+        })
+      }else if(type==='order'){
+        fields.className='quizOrder'
+        let dragging=null
+        const move=(from,to)=>{
+          if(from===to||from<0||to<0||from>=state.order.length||to>=state.order.length)return
+          state.order.splice(to,0,state.order.splice(from,1)[0]);changed();refreshOrder()
+        }
+        refreshOrder=()=>{
+          fields.replaceChildren()
+          state.order.forEach((id,i)=>{
+            const row=node(fields,'div','quizOrderRow');row.dataset.index=String(i);row.draggable=valid
+            node(row,'span','',items[id])
+            const up=node(row,'button','','↑');up.type='button';up.dataset.move='up';up.disabled=!valid||i===0;up.setAttribute('aria-label',t('Переместить выше','Move up'));up.onclick=()=>move(i,i-1)
+            const down=node(row,'button','','↓');down.type='button';down.dataset.move='down';down.disabled=!valid||i===state.order.length-1;down.setAttribute('aria-label',t('Переместить ниже','Move down'));down.onclick=()=>move(i,i+1)
+            row.ondragstart=e=>{dragging=i;e.dataTransfer?.setData('text/plain',String(i))}
+            row.ondragover=e=>{if(dragging!==null)e.preventDefault()}
+            row.ondrop=e=>{if(dragging===null)return;e.preventDefault();const from=dragging;dragging=null;move(from,i)}
+            row.ondragend=()=>{dragging=null}
+          })
+        }
+        refreshOrder()
+      }
+    }
+    const buttons=node(card,'div','sideActions')
+    const check=node(buttons,'button','apply',type==='open'?t('Сохранить ответ','Save answer'):t('Проверить','Check'));check.id='quizCheck';check.type='button';check.disabled=!valid
+    const reset=node(buttons,'button','',t('Сбросить','Reset'));reset.id='quizReset';reset.type='button';reset.disabled=!valid
+    const feedback=node(card,'div','quizFeedback');feedback.id='quizFeedback';feedback.setAttribute('role','status');feedback.setAttribute('aria-live','polite')
+    const explanation=node(card,'div','quizExplanation',q.explanation||'');explanation.id='quizExplanation'
+    function updateFeedback(){
+      explanation.hidden=!state.checked||!q.explanation
+      feedback.className='quizFeedback'
+      if(!valid){feedback.textContent=t('Задание не заполнено учителем.','The teacher has not completed this exercise.');return}
+      if(!state.checked){feedback.textContent='';return}
+      if(type==='open'){
+        feedback.textContent=state.saved?t('Ответ сохранён. Его проверит учитель.','Answer saved. Your teacher will check it.'):t('Запиши ответ перед сохранением.','Write an answer before saving.')
+        feedback.classList.add(state.saved?'correct':'wrong');return
+      }
+      feedback.textContent=state.correct?t('Верно! Молодец.','Correct! Well done.'):t('Пока неверно. Попробуй ещё раз.','Not correct yet. Try again.')
+      feedback.classList.add(state.correct?'correct':'wrong')
+    }
+    check.onclick=()=>{
+      if(!valid)return
+      let ok=false
+      if(['single','multiple','highlight'].includes(type))ok=same(selected(state.selected),target)
+      else if(['text','correction','listening'].includes(type))ok=matches(state.answer,accepted)
+      else if(type==='open'){state.saved=nonempty(state.answer);state.checked=true;state.correct=null;updateFeedback();saveWork();return}
+      else if(type==='cloze')ok=prompts.every((_,i)=>matches(state.values[i]||'',[accepted[i]]))
+      else if(type==='match'||type==='group')ok=pairs.every((r,i)=>norm(state.values[i])===norm(r.right)&&!!norm(state.values[i]))
+      else if(type==='order')ok=same(state.order.map(i=>items[i]),items)
+      state.checked=true;state.correct=ok;updateFeedback();saveWork()
+    }
+    reset.onclick=()=>{
+      state=blank();work.quizzes[key]=state
+      if(type==='order'){const ids=items.map((_,i)=>i);state.order=shuffled(ids);if(same(state.order,ids)&&ids.length>1)state.order.push(state.order.shift())}
+      if(type==='match'||type==='group')state.right=shuffled([...new Set(pairs.map(r=>r.right))])
+      fields.replaceChildren();rebuildChoices();updateFeedback();saveWork()
+    }
+    rebuildChoices();updateFeedback()
+  }
+  function mediaKind(a){return a.quiz?'quiz':a.src?'photo':a.audio?'audio':'note'}
+  function show(a,p,automatic=false){
     if(host)return host.open(a,p)
-    const kind=a.src?'photo':a.audio?'audio':'note'
+    const kind=mediaKind(a)
     const button=[...stage.querySelectorAll('.spread .marker')].find(el=>el.dataset.note===a.id)
     current=pages.indexOf(p)
-    $('#jump').value=current+1
-    if($('#sidePanel').dataset.source===a.id&&!$('#sidePanel').hidden)return closePanel()
+    if(!automatic)lastAutoPage=p.id
+    $('#jump').value=pageNumber(current)
+    if($('#sidePanel').dataset.source===a.id&&!$('#sidePanel').hidden){if(!automatic)closePanel();return}
     const panel=sidePanel(labels[kind],kind,button)
     if(a.audio){
       const player=node(panel,'audio','')
-      player.controls=true;player.src=a.audio
-      player.play()?.catch(()=>{})
+      player.controls=true;player.src=a.audio;player.volume=clamp(a.volume??1,0,1,1);player.loop=a.loop===true
+      if(!automatic||a.autoplay===true)try{player.play()?.catch(()=>{})}catch{}
     }
     if(a.quote)node(panel,'blockquote','',a.quote)
     if(a.src){const img=node(panel,'img','');img.src=a.src;img.alt=a.alt}
     if(a.text)node(panel,'p','',a.text)
+    if(a.quiz)renderQuiz(panel,a,p)
   }
   // Match by character offset as well as text, to disambiguate repeated quotes.
   function highlight(root,a,p){
@@ -471,6 +735,7 @@ function reader(book, host) {
     if(effect==='fade')return spread.animate([{opacity:0},{opacity:1}],timing)
     if(effect==='slide')return spread.animate([{opacity:.3,transform:'translateX('+direction*14+'%)'},{opacity:1,transform:'none'}],timing)
     if(effect!=='flip')return
+    if(previous.dataset.mixed==='true'||spread.dataset.mixed==='true')return spread.animate([{opacity:.25},{opacity:1}],timing)
     // A stationary leaf masks the destination. Only the two faces of the turning sheet rotate.
     const pair=previous.children.length===2&&count===2
     const fwd=direction>0
@@ -634,6 +899,59 @@ function reader(book, host) {
       ;[...stage.querySelectorAll('.spread .marker')].find(el=>el.dataset.note===a.id)?.focus({preventScroll:true})
     }
   }
+  function placeBlock(leaf,block,p,settings){
+    const type=block.type==='image'?'image':'text'
+    const el=node(leaf,'div','pageOverlay '+(type==='image'?'imageBlock':'textBlock'))
+    el.dataset.block=block.id
+    const w=clamp(block.w,1,100,30),h=clamp(block.h,1,100,20)
+    const original={x:clamp(block.x,0,100-w,0),y:clamp(block.y,0,100-h,0),w,h}
+    function place(pos){Object.assign(el.style,{left:pos.x+'%',top:pos.y+'%',width:w+'%',height:h+'%'})}
+    place(original)
+    if(type==='image'){
+      const src=safeImage(block.src)
+      if(src){const pic=node(el,'img','');pic.src=src;pic.alt=block.alt||''}
+    }else{
+      el.textContent=String(block.text??'')
+      el.style.fontFamily=settings.font;el.style.fontSize=clamp(settings.size,10,80,18)/4+'cqw'
+    }
+    if(!host||(!host.moveBlock&&!host.openBlock))return
+    el.classList.add('movableBlock')
+    el.tabIndex=0;el.setAttribute('role','button');el.setAttribute('aria-label',type==='image'?t('Картинка','Image'):t('Текстовый блок','Text block'))
+    el.title=t('Перетащите для перемещения. Нажмите для настройки.','Drag to move. Click to edit.')
+    let drag,ignore=false
+    const fromPoint=e=>({x:+clamp(original.x+100*(e.clientX-drag.x)/drag.rect.width,0,100-w).toFixed(2),y:+clamp(original.y+100*(e.clientY-drag.y)/drag.rect.height,0,100-h).toFixed(2),w,h})
+    el.onpointerdown=e=>{
+      if(!host.moveBlock||e.button!==0||drag||e.isPrimary===false)return
+      const rect=leaf.getBoundingClientRect();if(!rect.width||!rect.height)return
+      ignore=false;drag={id:e.pointerId,x:e.clientX,y:e.clientY,rect};el.setPointerCapture?.(e.pointerId)
+    }
+    el.onpointermove=e=>{
+      if(!drag||drag.id!==e.pointerId)return
+      if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4)return
+      drag.moved=true;el.classList.add('moving');place(fromPoint(e))
+    }
+    el.onpointerup=e=>{
+      if(!drag||drag.id!==e.pointerId)return
+      const pos=drag.moved?fromPoint(e):null;drag=null;el.classList.remove('moving')
+      if(pos){ignore=true;e.preventDefault();host.moveBlock(block,p,pos)}
+    }
+    el.onpointercancel=el.onlostpointercapture=()=>{if(drag){drag=null;place(original);el.classList.remove('moving')}}
+    el.onclick=e=>{if(ignore){ignore=false;e.preventDefault();e.stopPropagation();return}host.openBlock?.(block,p)}
+    el.onkeydown=e=>{
+      if(e.key==='Enter'||e.key===' '){e.preventDefault();host.openBlock?.(block,p);return}
+      const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(!delta||!host.moveBlock)return
+      e.preventDefault();e.stopPropagation();const step=e.shiftKey?5:1
+      host.moveBlock(block,p,{x:clamp(original.x+delta[0]*step,0,100-w),y:clamp(original.y+delta[1]*step,0,100-h),w,h})
+      ;[...stage.querySelectorAll('.pageOverlay')].find(x=>x.dataset.block===block.id)?.focus({preventScroll:true})
+    }
+  }
+  function autoplayPage(){
+    if(!student||introOpen)return
+    const p=pages[current];if(!p||lastAutoPage===p.id)return
+    lastAutoPage=p.id
+    const a=p.notes.find(n=>n.audio&&n.autoplay===true&&n.public!==false)
+    if(a)queueMicrotask(()=>{if(!introOpen&&pages[current]===p&&lastAutoPage===p.id)show(a,p,true)})
+  }
   function render(direction=0){
     const width=stage.clientWidth,height=stage.clientHeight
     const wide=(host?.device!=='phone'&&width>=540&&book.spread)
@@ -642,19 +960,26 @@ function reader(book, host) {
     count=wide&&first+1<book.pages.length&&!(cover&&first===0)?2:1
     const maxW=host?.device==='phone'?390:host?.device==='tablet'?740:Infinity
     const s=(width<540?.94:.87)*(host?.zoom||1)
-    const ratio=book.pages[first].ratio||.72
-    const pageW=Math.min(Math.min(width,maxW)/count,height*ratio)*s
+    const visiblePages=pages.slice(first,first+count)
+    // Legacy projects had a uniform pair, letterboxing differently sized imported illustrations. Keep that flip behavior unless an author explicitly chose per-page formats.
+    const ratios=visiblePages.some(p=>p.style?.pageRatio)?visiblePages.map(pageRatio):visiblePages.map(()=>pageRatio(visiblePages[0]))
+    const totalRatio=ratios.reduce((sum,r)=>sum+r,0)
+    const pageH=Math.min(Math.min(width,maxW)/totalRatio,height)*s
+    const fullW=pageH*totalRatio
     const previous=stage.querySelector('.spread')
     const scrollPositions=new Map([...stage.querySelectorAll('.spread .leaf')].map(el=>[el.dataset.page,el.querySelector('.copy')?.scrollTop||0]))
     stage.replaceChildren()
     const spread=node(stage,'div','spread')
-    Object.assign(spread.style,{width:pageW*count+'px',height:pageW/ratio+'px'})
+    Object.assign(spread.style,{width:fullW+'px',height:pageH+'px'})
+    spread.dataset.mixed=String(count===2&&Math.abs(ratios[0]-ratios[1])>.001)
     for(let i=first;i<first+count;i++){
-      const p=book.pages[i],settings={...book.design,...p.style}
+      const p=book.pages[i],settings={...book.design,...p.style},ratio=ratios[i-first],pageW=pageH*ratio
       const leaf=node(spread,'article','leaf')
+      leaf.style.flex='0 0 '+pageW+'px';leaf.style.width=pageW+'px'
       leaf.dataset.page=p.id
       leaf.setAttribute('aria-label',p.title)
       for(const k of ['paper','ink','mark','note'])leaf.style.setProperty('--'+k,settings[k])
+      const paper=safeImage(settings.paperImage);if(paper){leaf.style.backgroundImage='url('+JSON.stringify(paper.replace(/\s/g,''))+')';leaf.style.backgroundSize='cover';leaf.style.backgroundPosition='center';leaf.style.backgroundRepeat='no-repeat'}
       if(i===current){
         stage.style.backgroundColor=settings.background||''
         stage.style.backgroundImage=settings.background?'none':book.landscape?'url("'+book.landscape+'")':''
@@ -665,8 +990,9 @@ function reader(book, host) {
       let root
       if(p.image){
         const frame=node(leaf,'div','imageFrame')
-        const scale=Math.min(1,p.ratio/ratio)
-        const h=Math.min(1,ratio/p.ratio)
+        const imageRatio=clamp(p.ratio,.1,10,ratio)
+        const scale=Math.min(1,imageRatio/ratio)
+        const h=Math.min(1,ratio/imageRatio)
         Object.assign(frame.style,{position:'absolute',width:scale*100+'%',height:h*100+'%',top:(1-h)*50+'%',left:(1-scale)*50+'%'})
         const img=node(frame,'img','pageImage')
         img.src=p.image;img.alt=p.title
@@ -684,11 +1010,12 @@ function reader(book, host) {
         if(student)restored(root,p)
         root.style.setProperty('--text-size',settings.size/4+'cqw')
         Object.assign(root.style,{fontFamily:settings.font,fontSize:'var(--text-size)',lineHeight:settings.leading,padding:settings.margin+'%'})
-        const folio=node(leaf,'div','folio',i+1)
+        const folio=node(leaf,'div','folio',pageNumber(i))
         root.onscroll=()=>{folio.hidden=root.scrollHeight>root.clientHeight}
         root.onscroll()
       }
       if(root&&scrollPositions.has(p.id))root.scrollTop=scrollPositions.get(p.id)
+      for(const block of p.blocks||[])placeBlock(leaf,block,p,settings)
       let markerIndex=0
       for(const a of p.notes){
         if(root&&!editMode)highlight(root,a,p)
@@ -697,14 +1024,17 @@ function reader(book, host) {
           for(const k of ['left','top','width','height'])rect.style[k]=a.rect[k]+'%'
           rect.style.backgroundColor=a.color||settings.mark
         }
-        const kind=a.src?'photo':a.audio?'audio':'note'
+        const kind=mediaKind(a)
         const button=node(leaf,'button','marker')
         button.dataset.kind=kind
         button.setAttribute('aria-label',labels[kind]+(a.text||a.alt?' · '+(a.text||a.alt):''))
         if(host)button.title=t('Перетащите для перемещения. Нажмите для настройки.','Drag to move. Click to edit.')
         button.dataset.note=a.id
         button.innerHTML=glyph(kind)
-        if(!a.public)button.style.background='#6d7880'
+        const markerPhoto=safeImage(a.markerImage);if(markerPhoto){button.replaceChildren();const image=node(button,'img','');image.src=markerPhoto;image.alt=''}
+        if(Number(a.markerSize)>0)button.style.setProperty('--pin',clamp(a.markerSize,12,200,42)+'px')
+        if(color(a.markerColor))button.style.background=a.markerColor
+        else if(!a.public)button.style.background='#6d7880'
         button.onclick=()=>show(a,p)
         if(student)button.setAttribute('aria-pressed',String($('#sidePanel').dataset.source===a.id))
         placeMarker(button,leaf,a,p,markerIndex++)
@@ -720,12 +1050,14 @@ function reader(book, host) {
         else row.removeAttribute('aria-current')
       }
       $('#progress div').style.width=(first+count)*100/pages.length+'%'
-      $('#jump').value=current+1
+      $('#jump').value=pageNumber(current)
       $('#back').disabled=first===0
       $('#forward').disabled=first+count>=book.pages.length
+      autoplayPage()
     }
   }
   function go(i){
+    if(introOpen&&student)return
     if(i<0||i>=book.pages.length||!Number.isInteger(i))return render()
     const dir=Math.sign(i-current)
     current=i
@@ -739,10 +1071,11 @@ function reader(book, host) {
   }
   function turn(dir){go(dir<0?first-1:first+count)}
   if(student){
-    $('#jump').onchange=e=>go(Number(e.target.value)-1)
+    $('#jump').onchange=e=>go(Number(e.target.value)-pageOffset-1)
     $('#back').onclick=()=>turn(-1)
     $('#forward').onclick=()=>turn(1)
     document.onkeydown=e=>{
+      if(introOpen)return
       if(e.key==='Escape'&&!$('#sidePanel').hidden){closePanel();return}
       if(editMode||e.target.matches('input,textarea,audio')||e.target.closest('[contenteditable=true]'))return
       if(e.key==='ArrowRight')turn(1)
@@ -751,7 +1084,7 @@ function reader(book, host) {
     new ResizeObserver(()=>render()).observe(stage)
   }
   let x
-  stage.ontouchstart=e=>{x=e.target.closest('.marker')?null:e.touches[0].clientX}
+  stage.ontouchstart=e=>{x=e.target.closest('.marker,.movableBlock')?null:e.touches[0].clientX}
   stage.ontouchend=e=>{
     if(x==null)return
     const d=e.changedTouches[0].clientX-x

@@ -16,11 +16,11 @@ const dom=new JSDOM(file('index.html'),{url:'http://localhost/',runScripts:'outs
 const w=dom.window
 setup(w)
 Object.defineProperties(w.document.querySelector("#stage"),{clientWidth:{value:950},clientHeight:{value:580}})
-const scripts=['vendor/lame.min.js','vendor/fflate.js','vendor/lucide.min.js','demo.js','reader.js','formats.js','editor.js']
+const scripts=['vendor/lame.min.js','vendor/fflate.js','vendor/lucide.min.js','demo.js','reader-min.js','reader.js','formats.js','editor.js']
 for(const s of scripts){
   const script=new w.Function(file(s))
   if(s.startsWith('vendor'))w.eval(file(s))
-  else if(s==='demo.js')script()
+  else if(s==='demo.js'||s==='reader-min.js')script()
 }
 const evaluate=w.eval([file('reader.js'),file('formats.js'),file('editor.js'),'expr=>eval(expr)'].join('\n;\n'))
 const $=s=>w.document.querySelector(s)
@@ -31,7 +31,7 @@ const click=(action,val='')=>{
   el.click()
 }
 test('demo and all editor panels',()=>{
-  assert.equal($('footer'),null)
+  assert.equal($('footer').textContent.trim(),'Все права защищены, принадлежат Гальмиз Марии Александровне.')
   assert.equal(w.document.querySelectorAll('.leaf').length,2)
   assert.equal($('mark').textContent,'маленький лисёнок')
   for(let n=0;n<8;n++){
@@ -112,7 +112,11 @@ test('HTTPS embed and local overrides',async()=>{
   assert.equal($('#code').value,'')
   assert.ok($('[data-action=copy]').disabled)
   assert.ok($('#manual').hidden)
-  w.fetch=async()=>new Response(null,{headers:{'Content-Type':'text/html'}})
+  w.fetch=async()=>new Response('<html><title>Ordinary website</title></html>',{headers:{'Content-Type':'text/html'}})
+  await $('[data-action=verify]').onclick()
+  assert.equal($('#code').value,'')
+  assert.ok($('[data-action=copy]').disabled)
+  w.fetch=async()=>new Response('<meta name="book-workshop" content="1">',{headers:{'Content-Type':'text/html'}})
   await $('[data-action=verify]').onclick()
   assert.ok($('#code').value.startsWith('<iframe src="https://example.org/book"'))
   $('#url').value='https://example.org/new'
@@ -247,7 +251,7 @@ test('new Genially code opens public snapshot, without providing a URL',async()=
   assert.equal(p.pages[3].notes[0].src,p.pages[0].image)
   const readerDOM=new JSDOM(file('player.html'),{url:$('#link').href,runScripts:'dangerously',beforeParse:setup})
   const d=readerDOM.window.document
-  for(const name of ['vendor/fflate.js','demo.js','formats.js','reader.js','player.js']){
+  for(const name of ['vendor/fflate.js','demo.js','reader-min.js','formats.js','reader.js','player.js']){
     const tag=d.createElement('script')
     tag.textContent=file(name);d.body.append(tag)
   }

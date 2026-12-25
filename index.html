@@ -5,14 +5,15 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Книжная мастерская</title>
   <link rel="icon" href="assets/logo.svg">
-  <link rel="stylesheet" href="editor.css?v=6">
+  <link rel="stylesheet" href="editor.css?v=7">
   <script defer src="vendor/lame.min.js"></script>
   <script defer src="vendor/fflate.js"></script>
   <script defer src="vendor/lucide.min.js"></script>
-  <script defer src="demo.js?v=6"></script>
-  <script defer src="reader.js?v=6"></script>
-  <script defer src="formats.js?v=5"></script>
-  <script defer src="editor.js?v=5"></script>
+  <script defer src="demo.js?v=7"></script>
+  <script defer src="reader-min.js?v=7"></script>
+  <script defer src="reader.js?v=7"></script>
+  <script defer src="formats.js?v=7"></script>
+  <script defer src="editor.js?v=7"></script>
 </head>
 <body>
   <header id="header"></header>
@@ -23,12 +24,13 @@
       <section id="preview"><div id="controls"></div><div id="stage"></div><div id="pager"></div></section>
     </div>
   </main>
+  <footer id="editorCopyright">Все права защищены, принадлежат Гальмиз Марии Александровне.</footer>
   <dialog id="modal"></dialog>
   <div id="selection" hidden></div>
   <div id="toast" role="status" hidden></div>
-  <input type="file" id="import" accept=".pdf,.txt,.docx,.epub,.jpg,.jpeg,.png,.webp" multiple hidden>
+  <input type="file" id="import" accept=".pdf,.txt,.docx,.epub,.jpg,.jpeg,.png,.webp,.gif" multiple hidden>
   <input type="file" id="load" accept=".bookproj" hidden>
-  <input type="file" id="picture" accept="image/png,image/jpeg,image/webp" hidden>
+  <input type="file" id="picture" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
   <input type="file" id="audioFile" accept=".mp3,.wav,.m4a,.mp4,.ogg,.oga,.webm,.flac,.aac" hidden>
 </body>
 </html>
