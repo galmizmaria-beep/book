@@ -674,7 +674,7 @@ function portableLink(data,limit=10500){
   const buffer=fflate.deflateSync(raw,{level:9})
   if(buffer.length>limit)return ''
   const legacy=buffer.length<=10500&&raw.length<=1024*1024
-  const prefix=legacy?'#v1.':'?v=5#v2.'
+  const prefix=legacy?'?v=7#v1.':'?v=7#v2.'
   return readerURL+prefix+btoa(fflate.strFromU8(buffer,true)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 }
 function decodeLink(hash){

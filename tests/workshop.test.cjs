@@ -240,7 +240,7 @@ test('new Genially code opens public snapshot, without providing a URL',async()=
   $('#width').value='95%'
   $('#width').oninput()
   assert.match($('#code').value,/width="95%"/)
-  assert.ok(code.startsWith('<iframe src="https://galmizmaria-beep.github.io/book/player.html#v1.'))
+  assert.ok(code.startsWith('<iframe src="https://galmizmaria-beep.github.io/book/player.html?v=7#v1.'))
   assert.ok(!$('#modal [data-action=copy]').disabled)
   const hash=new URL($('#link').href).hash
   const p=evaluate('decodeLink')(hash)
